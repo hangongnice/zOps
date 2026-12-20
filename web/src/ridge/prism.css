@@ -1,0 +1,105 @@
+#app .sidebar {isolation:isolate;}
+#app .ridge-live #app-sidebar .rz-entry:is(:hover,:focus-visible,[aria-expanded=true]):not(.sel):not([aria-current=page]),#app .ridge-live #app-sidebar .side-foot .nav-item:hover{
+ background:linear-gradient(145deg,var(--ice-face),rgba(var(--ice-rgb),.36));color:var(--ice-blue);
+ box-shadow:inset 0 1px var(--ice-light),inset 0 -1px var(--ice-lip),0 3px 9px rgba(var(--ice-shadow),.08);
+}
+#zops-flyout .fly-row{border-radius:13px}
+#zops-flyout .fly-row:has([aria-current=page]){background:var(--ice-hover)}
+#app .main{isolation:isolate;background:var(--bg-app)}
+#app .main::after{content:"";position:absolute;pointer-events:none;z-index:-1;inset:0;background:radial-gradient(ellipse 44% 29% at 33% 102%,#b2d5ff63,transparent),radial-gradient(ellipse 38% 18% at 60% 102%,#9ddde846,transparent),radial-gradient(ellipse 43% 39% at 98% -6%,#c2c3ff42,transparent)}
+:root[data-theme=night] #app .main::after{
+ background:radial-gradient(ellipse 44% 24% at 30% 103%,#43459e32,transparent),radial-gradient(ellipse 47% 22% at 53% 106%,#2aadc03d,transparent),radial-gradient(ellipse 45% 35% at 86% -13%,#4a6ed430,transparent)
+}
+#app .main>.sk-page,#app .main>.rz-scroll,#app .main>.diagnosis-workspace{background:transparent}
+#app .main>.workspace-toolbar {
+ background:color-mix(in srgb,var(--bg-app) 70%,var(--bg-card));border-bottom-color:var(--prism-line);box-shadow:inset 0 1px 0 var(--prism-edge)
+}
+#app .ridge-live #app-sidebar.sidebar{background:var(--prism-bg);border-color:var(--prism-line);box-shadow:inset -1px 0 var(--prism-edge)}
+#app #app-sidebar::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+ background:radial-gradient(ellipse 92% 40% at -31% 24%,var(--prism-spot),transparent),radial-gradient(ellipse 120% 40% at 86% 112%,#7aa3ed2b,transparent),linear-gradient(170deg,transparent 53%,var(--prism-lit) 135%);box-shadow:none;backdrop-filter:none
+}
+#app #app-sidebar::before{content:"";position:absolute;top:0;right:0;width:1px;height:74%;background:linear-gradient(transparent,#9d97ff55,#65d4ff9c,#648eff5c,transparent)}
+#app .ridge-live #app-sidebar .rz-entry{border-radius:11px;letter-spacing:.005em}
+#app .ridge-live #app-sidebar .rz-entry:not(.sel):not([aria-current=page]){color:var(--prism-ink);font-weight:480}
+#app .ridge-live #app-sidebar .rz-entry:is(.sel,[aria-current=page]){border-radius:11px;background:none;box-shadow:none;color:var(--prism-salient);text-shadow:none;font-weight:620}
+#app .ridge-live #app-sidebar .rz-entry:is(.sel,[aria-current=page])>.rz-i{color:var(--accent)}
+#app #app-sidebar .rz-nav .rz-entry .selection-bed {
+ overflow:hidden;
+ background:radial-gradient(ellipse 74% 110% at var(--light,15%) 3%,var(--prism-spot),transparent),var(--prism-grad);
+ box-shadow:inset 0 1px 0 var(--prism-lit),inset 0 0 0 1px var(--prism-edge),0 1px 2px var(--prism-shadow),0 3px 8px var(--prism-shadow);
+ filter:none;
+}
+#app #app-sidebar .rz-nav .rz-entry .selection-bed:before {content:"";position:absolute;top:9px;bottom:9px;left:1px;width:3px;height:auto;border-radius:7px;background:var(--prism-spectrum);box-shadow:0 0 9px #489cff42;border:0}
+#app #app-sidebar .rz-nav .rz-entry .selection-bed:after{content:"";background:var(--prism-slit);position:absolute;inset:0 0 auto;height:1px;opacity:.8}
+#app .ridge-live #app-sidebar .rz-caption.bottom,#app #app-sidebar .side-foot{border-color:var(--prism-line);box-shadow:none}
+#app #app-sidebar .rz-caption{color:var(--text-muted);font-weight:500}
+#app .side-top .brand-name{font-weight:660}
+#app .main :is(.rz-card,.audit-records,.rz-rail>section,.rz-chat-pane){
+ border-color:var(--card-border);border-radius:15px;background-color:var(--bg-card);box-shadow:inset 0 1px 0 var(--prism-edge),0 1px 2px var(--prism-shadow),0 4px 12px rgba(var(--ice-shadow),.028)
+}
+#zops-flyout.module-fly{
+ background:linear-gradient(122deg,var(--prism-lit),transparent 36%,transparent 81%,rgba(167,194,255,.06)),var(--prism-float);
+ backdrop-filter:blur(32px) saturate(130%);border-radius:17px;border:1px solid var(--prism-edge);
+ box-shadow:inset 0 1px var(--prism-lit),inset 0 -1px var(--prism-edge),0 0 0 1px var(--prism-line),0 3px 8px rgba(var(--ice-shadow),.1),0 20px 45px rgba(var(--ice-shadow),.17)
+}
+#app .rz-search{background:var(--bg-input);border-color:var(--border)}
+/* 棱镜选中项用浅底深字或深底亮字，标签跟随按钮，避免沿用蓝底白字。 */
+#app #app-sidebar .rz-entry:is(.sel,[aria-current=page]) > :is(span,small){
+  color:inherit;
+}
+#app #app-sidebar .rz-nav .rz-entry > span{
+  white-space:nowrap;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+@media (min-width:901px) and (max-width:1300px){
+  #app #app-sidebar:not(.collapsed) .rz-nav .rz-entry {
+    gap:9px;
+    padding-inline-end:9px;
+  }
+}
+
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  :root #zops-flyout.module-fly{background:var(--bg-card);backdrop-filter:none}
+}
+@media(prefers-contrast:more){
+  #app #app-sidebar::after{display:none}
+}
+@media(forced-colors:active){
+  #app-sidebar .rz-entry:is(.sel,[aria-current=page]){outline:2px solid Highlight;outline-offset:-2px}
+  #app #app-sidebar::after{display:none}
+}
+#app #app-sidebar .rz-nav .rz-entry.sel > .selection-bed { opacity:1 }
+/* Settings and welcome use the same selected surface as the main navigation. */
+#app #app-sidebar .side-foot .nav-item.on {
+  position: relative;
+  color: var(--prism-salient);
+  background: var(--prism-grad);
+  box-shadow: inset 0 0 0 1px var(--prism-edge), 0 2px 6px var(--prism-shadow);
+  border-radius: 11px;
+  font-weight: 600;
+}
+#app #app-sidebar .side-foot .nav-item.on > span { color: inherit; }
+#app #app-sidebar .side-foot .nav-item.on > .ico { color: var(--accent); }
+#app #app-sidebar .side-foot .nav-item.on::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px 1px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--prism-spectrum);
+}
+#app #app-sidebar .side-foot .user-row .logout { color: var(--text-muted); }
+#app #app-sidebar .side-foot .user-row .logout:hover { color: var(--danger); background: var(--danger-soft); }
+
+#app .main .sk-btn-primary:not(:disabled,.is-disabled,.danger,.sk-btn-danger),
+body .el-dialog .sk-btn-primary:not(:disabled,.danger,.sk-btn-danger) {
+  background: var(--accent);
+  color: var(--bg-card);
+  border-color: transparent;
+}
+#app .main .sk-btn-primary:not(:disabled,.is-disabled,.danger,.sk-btn-danger):hover,
+body .el-dialog .sk-btn-primary:not(:disabled,.danger,.sk-btn-danger):hover {
+  background: var(--accent-hover);
+}

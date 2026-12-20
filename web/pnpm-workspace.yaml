@@ -1,0 +1,16 @@
+minimumReleaseAgeExclude:
+  - '@vue/compiler-core@3.5.44'
+  - '@vue/compiler-dom@3.5.44'
+  - '@vue/compiler-sfc@3.5.44'
+  - '@vue/compiler-ssr@3.5.44'
+  - '@vue/reactivity@3.5.44'
+  - '@vue/runtime-core@3.5.44'
+  - '@vue/runtime-dom@3.5.44'
+  - '@vue/server-renderer@3.5.44'
+  - '@vue/shared@3.5.44'
+  - vue@3.5.44
+
+# 只收敛 axios 的传递依赖 follow-redirects 到上游公告的修复版本。
+# 不升级 Vue / Vite / Element Plus 等直接依赖。
+overrides:
+  follow-redirects: 1.16.2

@@ -1,0 +1,271 @@
+.sprites,
+.sprites svg {
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  position: absolute;
+}
+body {
+  overflow: hidden;
+  font-family: 'Segoe UI', Roboto, 'Microsoft YaHei UI', sans-serif;
+}
+#phone {
+  --brand-1: #2186ff;
+  --brand-2: #0865ee;
+  --brand-3: #1a53da;
+  --brand-on: white;
+  padding-top: env(safe-area-inset-top);
+  overflow-wrap: anywhere;
+}
+body,
+html,
+#app {
+  height: 100%;
+  margin: 0;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+label {
+  display: block;
+  font-weight: 600;
+}
+label :is(input, select, textarea) {
+  margin-top: 6px;
+  font-weight: 400;
+}
+button,
+input,
+textarea,
+select {
+  touch-action: manipulation;
+}
+button {
+  min-width: 0;
+}
+pre {
+  margin: 0;
+}
+button.link {
+  text-align: center;
+}
+.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.center {
+  text-align: center;
+}
+.mono {
+  font-family: Consolas, monospace;
+}
+.selection {
+  max-height: 240px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.login {
+  max-width: 510px;
+  width: 100%;
+  margin: 0 auto;
+  padding: clamp(8px, 4vh, 55px) 20px 32px;
+}
+.login p {
+  margin: 9px 0 0;
+}
+.login .card {
+  padding: 16px 20px 22px;
+}
+.login .tab span {
+  width: 100%;
+  padding: 9px;
+  font-size: 15px;
+  text-align: center;
+}
+.chip {
+  margin: 6px 0;
+}
+details {
+  padding: 9px 0;
+}
+summary {
+  cursor: pointer;
+  min-height: 40px;
+  padding: 8px 0;
+  font-weight: 600;
+}
+dialog {
+  border: 0;
+  inset: auto 0 0;
+  margin: 0 auto;
+  background: var(--paper);
+  color: var(--ink);
+  max-height: 86dvh;
+  border-radius: 20px 20px 0 0;
+  width: min(100%, 540px);
+  max-width: 100%;
+  padding: 22px 18px max(22px, env(safe-area-inset-bottom));
+}
+dialog::backdrop {
+  background: #0a152971;
+}
+dialog p {
+  margin: 16px 0;
+  max-height: 48dvh;
+  overflow: auto;
+}
+#banner {
+  z-index: 4;
+}
+.between,
+.flex {
+  min-width: 0;
+}
+.flex > *:not(svg),
+.grid > * {
+  min-width: 0;
+}
+.tabs {
+  overflow-x: auto;
+}
+.tab {
+  min-width: max-content;
+}
+.loading {
+  padding: 6px 4px;
+}
+.metric {
+  border-radius: 10px;
+  padding: 8px 0;
+  text-align: center;
+}
+.metric b {
+  font-size: 18px;
+}
+.picked {
+  color: var(--accent);
+  background: var(--soft);
+}
+strong {
+  font-weight: 650;
+}
+.nums button {
+  padding: 0 3px;
+}
+main .head:first-child {
+  margin-top: 0;
+}
+input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: var(--accent);
+  flex: none;
+  margin: 0;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+#phone.term {
+  --bg: #0d1728;
+  --amber: #ffdc92;
+  --sand: #43321e;
+  --red: #fcb5bd;
+  --rose: #462938;
+}
+.term main {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 4px;
+}
+.term .screen {
+  flex: 1;
+  min-height: 82px;
+  overflow: hidden;
+  direction: ltr;
+}
+.term .xterm {
+  height: 100%;
+}
+.term .xterm-viewport {
+  overscroll-behavior: contain;
+}
+.term .actions:has(.key) {
+  display: flex;
+  overflow: auto;
+}
+.term .key {
+  min-height: 44px;
+}
+.term .bar {
+  height: 48px;
+}
+.term .barTitle {
+  font-size: 16px;
+}
+@media (max-width: 370px) {
+  .num.big {
+    font-size: 28px;
+  }
+  .barTitle {
+    font-size: 16px;
+  }
+  .login {
+    padding: 12px 16px;
+  }
+  .metric b {
+    font-size: 16px;
+  }
+  .grid {
+    gap: 4px;
+  }
+  .tab span {
+    padding-inline: 7px;
+  }
+}
+@media (min-width: 750px) {
+  main,
+  .bar,
+  #bottom {
+    width: min(100%, 840px);
+    margin-inline: auto;
+  }
+  .card.focus {
+    padding: 22px;
+  }
+  .spark:not(.tiny) {
+    height: 140px;
+  }
+  .term main,
+  .term #bottom {
+    width: 100%;
+  }
+}
+@media (max-height: 480px) {
+  .bar,
+  .term .bar {
+    height: 44px;
+  }
+  .login {
+    padding-top: 6px;
+  }
+  .term #bottom {
+    padding: 2px 10px;
+  }
+  .term .screen {
+    min-height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,164 @@
+/* Sidebar footprint stays independent of which module is open. */
+.ridge-live #app-sidebar .brand{
+  --brand-1:var(--accent);--brand-2:var(--accent);--brand-3:var(--accent);
+  --brand-on:var(--bg-card);
+  padding-inline:9px;gap:9px;white-space:nowrap;min-width:0;
+}
+.ridge-live #app-sidebar .brand-text{
+  line-height:1.3;display:inline-flex;gap:9px;justify-content:flex-end;
+  flex:0 1 auto;min-width:0;white-space:nowrap;
+}
+.ridge-live #app-sidebar .brand-name{
+  display:block;min-width:0;max-width:100%;line-height:1.4;font-size:22px;font-weight:700;letter-spacing:.035em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--brand-2);
+}
+:root[data-theme=night] .ridge-live #app-sidebar .brand-name{color:var(--text)}
+.ridge-live .rz-nav{scrollbar-gutter:stable;scroll-padding-block:10px;overscroll-behavior:contain}
+.ridge-live .rz-nav .fly-trigger[aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}
+.ridge-live .rz-nav .fly-trigger[aria-expanded=true]>.rz-i{color:var(--accent)}
+.ridge-live .rz-nav .fly-trigger[aria-expanded=true]>.rz-i:last-child{transform:translateX(2px)}
+.ridge-live .rz-nav .fly-trigger.sel{background:var(--ui-tint);font-weight:600}
+.ridge-live .rz-nav:has(.fly-trigger[aria-expanded=true]) .fly-trigger.sel:not([aria-expanded=true]){background:none}
+.ridge-live #app-sidebar.collapsed .brand{padding:0}
+.ridge-live #app-sidebar.collapsed .rz-nav{scrollbar-gutter:auto}
+@media(min-width:901px) and (max-width:1300px){
+  .ridge-live #app-sidebar .brand{gap:8px;padding-inline:7px}
+  .ridge-live #app-sidebar .brand-text{gap:8px}
+  .ridge-live #app-sidebar .brand-name{font-size:21px}
+}
+.module-fly,.module-fly *{box-sizing:border-box}
+.module-fly{
+  position:fixed;z-index:1160;display:flex;flex-direction:column;
+  width:286px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);
+  padding:0 9px 9px;border-radius:16px;border:1px solid var(--border);
+  background:var(--nav-fly) var(--nav-fly-surface);color:var(--text);
+  box-shadow:0 12px 44px rgb(22 43 86/.15),0 2px 9px rgb(22 43 86/.06);
+  font:14px/1.45 var(--font-sans);visibility:hidden;opacity:0;transform:translateX(-4px);
+  transform-origin:left var(--anchor);transition:opacity .13s ease,transform .16s var(--ui-ease);
+}
+.module-fly.ready{visibility:visible;opacity:1;transform:translateX(0)}
+.module-fly.wide{width:452px}
+.module-fly:not(.sheet)::before{
+  position:absolute;content:'';left:-28px;top:calc(var(--anchor) - 22px);width:30px;height:44px;
+}
+.module-fly:not(.sheet)::after{
+  position:absolute;content:'';width:12px;height:12px;left:-7px;top:calc(var(--anchor) - 6px);
+  transform:rotate(45deg);background:var(--nav-fly);border:solid var(--border);border-width:0 0 1px 1px;pointer-events:none;
+}
+.module-fly header{display:flex;align-items:center;gap:10px;height:51px;border-bottom:1px solid var(--border-strong);margin:0 7px 6px;padding:0 2px;flex:none}
+.module-fly header>.rz-i{color:var(--accent)}
+.module-fly header b{font-weight:620;font-size:14px}
+.module-fly button{font:inherit;background:none;border:none;color:inherit;cursor:pointer}
+.module-fly header button{width:27px;height:27px;display:grid;place-items:center;margin-left:auto;padding:0;color:var(--text-muted);border-radius:7px}
+.module-fly header button:hover{color:var(--text);background:var(--bg-hover)}
+.module-fly button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.module-fly .fly-list{display:grid;min-height:0;grid-template-columns:minmax(0,1fr);gap:2px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.module-fly.wide .fly-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px}
+.module-fly .fly-option{display:flex;gap:11px;align-items:center;border-radius:10px;text-align:left;padding:11px;min-width:0;transition:background .14s,color .14s}
+.fly-option .fly-icon{display:grid;place-items:center;width:35px;height:35px;color:var(--rz-fg);border:1px solid var(--border);background:var(--bg-subtle);border-radius:10px;flex:none}
+.fly-info{display:grid;gap:2px;min-width:0}
+.fly-info b{font-size:14px;font-weight:560;line-height:1.45}
+.fly-info small{color:var(--text-muted);font-size:12px;line-height:1.5}
+.fly-option>.rz-i,.fly-count{margin-left:auto}
+.fly-count{padding:2px 6px;background:var(--ui-danger);color:var(--rz-red);border-radius:6px;font-weight:600}
+.fly-option:hover,.fly-option:focus-visible{background:var(--bg-hover);color:var(--accent)}
+.fly-option[aria-current=page]{background:var(--accent-soft);color:var(--accent)}
+.fly-option:is(:hover,:focus-visible,[aria-current=page]) .fly-icon{background:var(--bg-card);border-color:var(--accent-border);color:var(--accent)}
+.module-fly.sheet{
+  right:8px;bottom:8px;left:8px!important;top:auto!important;max-width:440px;
+  width:calc(100vw - 16px);max-height:calc(100dvh - 32px);margin-inline:auto;
+  transform:translateY(8px);padding-bottom:max(10px,env(safe-area-inset-bottom));
+  box-shadow:0 0 0 200vmax rgb(14 32 61/.27),0 -8px 32px rgb(17 33 59/.12);
+}
+.module-fly.sheet .fly-list{grid-template-columns:minmax(0,1fr)}
+.module-fly.sheet .fly-option{padding:9px 11px}
+.module-fly.sheet.ready{transform:none}
+.module-fly.sheet header button{width:38px;height:38px}
+
+/* Empty states share one footprint, one level of emphasis, and one action row. */
+.ridge-live .main .sk-page :is(.empty-card,.host-empty,.fm-empty,.team-empty):has(.ridge-empty),
+.ridge-live .main .sk-page .p-state.p-state--empty{
+ display:block;box-sizing:border-box;width:100%;height:auto;min-height:0;padding:0;
+ background:var(--bg-card);border:1px solid var(--border);border-radius:16px;box-shadow:var(--rz-shadow);
+}
+.ridge-live .main .sk-empty.ridge-empty{
+ width:100%;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ min-height:282px;height:auto;gap:0;padding:38px 22px;margin:0;
+ text-align:center;box-sizing:border-box;background:none;box-shadow:none;border:none;
+}
+.ridge-live .main .sk-empty.ridge-empty.compact{min-height:180px;padding-block:23px}
+.ridge-live .main .sk-empty.ridge-empty .sk-empty-ico{
+ display:grid;place-items:center;position:static;width:54px;height:54px;flex:none;
+ margin:0 0 14px;border-radius:16px;color:var(--accent);background:var(--accent-soft);box-shadow:none;border:none;
+}
+.ridge-live .main .sk-empty.ridge-empty .sk-empty-ico>svg{position:static;display:block;inset:auto;width:25px;height:25px;margin:0;transform:none}
+.ridge-live .main .sk-empty.ridge-empty .sk-empty-title{
+ padding:0;margin:0;letter-spacing:0;line-height:1.5;font-size:17px;font-weight:600;color:var(--text);
+}
+.ridge-live .main .sk-empty.ridge-empty .sk-empty-sub{
+ color:var(--text-muted);line-height:1.7;max-width:35em;padding:0;margin:6px 0 0;font-size:13.5px;overflow-wrap:anywhere;text-wrap:pretty;
+}
+.ridge-live .main .sk-empty.ridge-empty>.empty-actions:not(:empty){margin-top:18px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;max-width:100%}
+.ridge-live .main .sk-empty.ridge-empty .empty-actions:empty{display:none}
+.ridge-live .main .ridge-empty .host-setup-links{margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.ridge-live .main :is(.sk-empty.ridge-empty .empty-actions,.resource-actions,.rz-head .rz-actions) :is(.sk-btn,.el-button,.rz-btn),
+.ridge-live .rz-drawer .rz-actions .rz-btn{
+ box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+ min-height:36px;height:36px;padding:0 14px;gap:7px;line-height:1.35;white-space:nowrap;
+ font:520 13.5px/1.35 var(--font-sans);border-radius:9px;letter-spacing:0;vertical-align:middle;text-decoration:none;
+}
+.ridge-live .main .sk-empty.ridge-empty .empty-actions :is(.sk-btn,.el-button,.rz-btn){margin:0;min-width:106px;padding-inline:17px}
+.ridge-live .main .sk-empty.ridge-empty .empty-actions .rz-i{width:16px;height:16px}
+.ridge-live .main :is(.resource-actions,.rz-actions,.empty-actions) :is(.sk-btn,.rz-btn,.el-button):focus-visible,
+.ridge-live .main .fleet-actions .edit-host:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ridge-live .main .sk-page .sk-empty.ridge-empty .empty-actions :is(.sk-btn-primary,.el-button--primary):active:not(:disabled){transform:translateY(1px)}
+@media(max-width:600px){
+ .ridge-live .main .sk-empty.ridge-empty{min-height:255px;padding:30px 16px}
+ .ridge-live .main .sk-empty.ridge-empty .sk-empty-title{font-size:16px}
+ .ridge-live .main .sk-empty.ridge-empty .sk-empty-sub{font-size:13px;max-width:24em}
+ .ridge-live .main .sk-empty.ridge-empty .empty-actions :is(.sk-btn,.el-button){height:40px}
+}
+
+/* Hosts keep the name, edit action, and detail link visible down to the phone breakpoint. */
+
+/* Keep the port legible even when the DNS label is truncated. */
+.fly-curtain{position:fixed;inset:0;background:rgb(14 32 61/.27);z-index:1159;padding:0;border:0}
+.module-fly.sheet{box-shadow:0 -8px 32px rgb(17 33 59/.12)}
+
+/* 内联操作与实心按钮分开，避免文字和底色同色。 */
+.ridge-live .main .el-button.is-link,
+body :is(.el-dialog,.el-drawer) .el-button.is-link{
+  height:auto;min-height:24px;padding:2px 3px;border:0;background:transparent;box-shadow:none;
+  font-size:inherit;line-height:1.45;border-radius:4px;vertical-align:middle
+}
+body .el-button.el-button--primary:is(.is-link,.is-text):not(.is-disabled){color:var(--accent)}
+body .el-button.el-button--primary:is(.is-link,.is-text):not(.is-disabled):hover{color:var(--accent-hover)}
+body .el-button.is-link:not(.is-disabled):hover{text-decoration:underline;text-underline-offset:3px}
+body .el-button.is-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 白底渐变导航与悬浮菜单共用一组主题色，正文仍用卡片底色。 */
+.ridge-live #app-sidebar :is(.side-foot,.rz-caption.bottom){border-color:color-mix(in srgb,var(--text-muted) 20%,transparent)}
+.ridge-live #app-sidebar .rz-caption,.module-fly .fly-info small{color:var(--text-secondary)}
+.ridge-live #app-sidebar :is(.rz-entry,.side-foot .nav-item):hover,.module-fly .fly-option:is(:hover,:focus-visible){background:var(--nav-hover);color:var(--nav-ink)}
+.ridge-live #app-sidebar .rz-nav .rz-entry:is(.sel,[aria-current=page],[aria-expanded=true]),
+.ridge-live #app-sidebar .side-foot .nav-item.on,.module-fly .fly-option[aria-current=page]{
+  background:var(--nav-active);color:var(--nav-ink);font-weight:600
+}
+.module-fly .fly-option .fly-icon{background:var(--bg-card);border-color:var(--border);color:var(--nav-ink)}
+
+/* 总览只在有新样本时提示变化。趋势与主机行保持同一时间窗。 */
+.trend-state::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.trend-state.fresh::before{background:var(--rz-teal);box-shadow:0 0 0 3px color-mix(in srgb,var(--rz-teal) 12%,transparent)}
+@keyframes sample-ring{from{transform:scale(1);opacity:.78}to{transform:scale(3.2);opacity:0}}
+@keyframes sample-ink{from{color:var(--nav-ink)}to{color:inherit}}
+.ridge-live #app-sidebar .rz-nav:has(.fly-trigger[aria-expanded=true]) .fly-trigger.sel:not([aria-expanded=true]){background:transparent}
+.ridge-live .main .virtual-machine-page .vm-header-meta .vm-env-status{background:none}
+.ridge-live .main .firewall-page .resource-body:not(:empty){border:0;background:none;box-shadow:none;margin-top:6px}
+.ridge-live .main .firewall-page .fw-metric-label{font-size:13px}
+.ridge-live .main .firewall-page .fw-metric-value{font-size:21px}
+.ridge-live .main .firewall-page .fw-metric-value.fw-mono{font-size:18px;line-height:1.5}
+@media(max-width:760px){
+ .ridge-live .main .firewall-page .fw-metrics{gap:9px}
+ .ridge-live .main .firewall-page .fw-metric{padding:12px 14px}
+}
+

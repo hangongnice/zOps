@@ -1,0 +1,20 @@
+.ridge-live .main .app-store-page .as-browser{border:none;background:transparent;padding:0;box-shadow:none}
+.ridge-live .main .app-store-page .as-tools{padding:0;border:0}
+.ridge-live .main .app-store-page .as-tools h2:before{display:none}
+.ridge-live .main .app-store-page .as-cats{gap:4px;background:var(--bg-card);border:1px solid var(--border);border-radius:13px;padding:7px}
+.ridge-live .main .app-store-page .as-icon-box{border:1px solid var(--border);border-radius:13px;padding:7px;width:47px;height:47px;box-shadow:none}
+.ridge-live .main .app-store-page .as-icon{width:31px;height:31px;object-fit:contain}
+.ridge-live .main .app-store-page :is(.as-blocked,.as-runs){padding:14px 18px;border-radius:13px}
+.ridge-live .main .app-store-page .as-runs{background:var(--bg-card);border:1px solid var(--border)}
+.ridge-live .main .app-store-page .as-blocked{background:var(--ui-warn);border:1px solid color-mix(in srgb,var(--rz-orange) 22%,var(--border));color:var(--rz-fg)}
+@media (max-width:767px){
+  .ridge-live .main .app-store-page .as-cats{padding:5px;gap:3px}
+}
+@media (max-width:767px){
+  .ridge-live .main .app-store-page .as-cats .as-cat{padding:6px 8px;font-size:12px}
+}
+@media (max-width:767px){
+  .ridge-live .main .app-store-page .as-blocked{flex-wrap:wrap;gap:8px;padding:12px}
+}
+.ridge-live .main .app-store-page .as-card .as-title-col{min-width:0}
+.ridge-live .main .app-store-page .as-card .as-icon-box{flex-shrink:0}

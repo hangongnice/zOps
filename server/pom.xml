@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.aiops</groupId>
+    <artifactId>aiops-server</artifactId>
+    <version>0.1.0</version>
+    <name>aiops-server</name>
+    <description>AI 故障诊断 Agent 后端</description>
+
+    <properties>
+        <java.version>25</java.version>
+        <lombok.version>1.18.48</lombok.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- 只生成显式标记字段的访问器；处理器与编译依赖使用同一版本。 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+            <optional>true</optional>
+        </dependency>
+        <!-- IDEA 的 IdeaLauncher 位于测试类路径。开发期重载不进入发行 JAR。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>test</scope>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!-- 邮件通知：仅用于发信与测试发送，配置在运行时从 sys_config 读取 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+        <!-- 只借用 BCrypt 加密器，不引入整套 Spring Security 自动配置 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+        <!--
+          SSH 客户端。选 com.github.mwiede 而非原版 com.jcraft:jsch：
+          原版早已停止维护，在 JDK 25 上不可靠；mwiede 是活跃维护的同源分支，
+          包名与 API 与原版一致。本项目用到的每个方法签名都已用 javap 核实。
+        -->
+        <dependency>
+            <groupId>com.github.mwiede</groupId>
+            <artifactId>jsch</artifactId>
+            <version>2.28.8</version>
+        </dependency>
+
+        <!-- DNS is checked by the connection manager itself, preventing a second unchecked lookup. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+        </dependency>
+
+        <!-- 对话附件解析：Word/Excel/PPT 走 POI，PDF 走 PDFBox。 -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.4.1</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-scratchpad</artifactId>
+            <version>5.4.1</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.3</version>
+        </dependency>
+        <!-- 离线 IP 归属地查询，库文件随包发布 -->
+        <dependency>
+            <groupId>org.lionsoul</groupId>
+            <artifactId>ip2region</artifactId>
+            <version>2.7.0</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          Spring Boot 4 把测试自动配置按模块拆成了独立 artifact，
+          spring-boot-starter-test 里已不再包含 MockMvc 相关部分。
+          @AutoConfigureMockMvc 的新包名是 org.springframework.boot.webmvc.test.autoconfigure
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-data-jpa-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <parameters>true</parameters>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                    <!--
+                        spring-boot:run 会另起一个 JVM 跑应用，它不继承 Maven 自身的编码设置。
+                        这里显式把 fork 出来的 JVM 的输出编码也钉成 UTF-8，
+                        否则 show-sql 打的 SQL（带中文）会是乱码，而应用自己的日志正常 ——
+                        两条输出路径编码不一致，很容易误判成"数据库里存的是乱码"。
+                    -->
+                    <jvmArguments>-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</jvmArguments>
+                    <!--
+                        本机开发固定用 local profile。
+                        application.yaml 的默认 profile 是 prod（交付出去的 jar
+                        必须默认 prod，否则会带着公开默认密钥对外服务），
+                        开发环境若还去管这个默认值会两头不讨好 ——
+                        干脆让 spring-boot:run 永远带 local，jar 的默认不受影响。
+                        要在别的 profile 下跑：mvnw spring-boot:run -Dspring-boot.run.profiles=prod
+                    -->
+                    <profiles>
+                        <profile>local</profile>
+                    </profiles>
+                </configuration>
+            </plugin>
+
+            <!--
+                ★ 测试输出里的中文乱码。
+                Windows 控制台默认 GBK，surefire 拉起的 fork 进程按平台默认编码写
+                stdout，而 PowerShell / IDEA / CI 按 UTF-8 读 —— 于是满屏乱码
+                （应用自己的中文日志全成了问号和方块）。
+                把 fork 进程的三个编码开关钉成 UTF-8，输出即可正常显示。
+                Maven 自身的 JVM 编码由同目录的 .mvn/jvm.config 负责
+                （注意：jvm.config 只接受参数，不支持注释行，注释写在 pom 这里），
+                两处一起才彻底干净。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</argLine>
+                    <!-- Isolated H2 contexts may bypass application-test.yaml entirely. -->
+                    <systemPropertyVariables>
+                        <spring.flyway.enabled>false</spring.flyway.enabled>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+
+            <!--
+                ★ 本地/生产配置不进 jar。
+                application-local.yaml 在开发机上保存着真实的 JWT 密钥、SSH 凭据
+                加密密钥和数据库口令；它只应存在于源码目录，绝不能跟着 jar 被
+                拷给答辩评委、同学或部署到别的机器。
+                开发期（mvnw spring-boot:run）不受影响：spring-boot:run 直接读
+                src/main/resources，不经过 jar 打包。
+                交付运行请用 spring.profiles.active=prod + 环境变量（见 README）。
+                生产配置从外部目录或环境变量提供，不随 jar 交付。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>**/application-local*</exclude>
+                        <exclude>**/application-prod*</exclude>
+                        <exclude>**/.env*</exclude>
+                        <exclude>**/*.key</exclude>
+                        <exclude>**/*.p12</exclude>
+                        <exclude>**/*.jks</exclude>
+                        <exclude>**/*.pem</exclude>
+                        <exclude>**/__pycache__/**</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+
+            <!--
+                把前端构建产物（web/dist）打进 jar 的 static 目录。
+                2026-10-14 加：这样部署就只有一个 jar —— 后端接口和网页在同一个端口，
+                新机器上不用再装 nginx 或另起一个静态服务器。
+                前端没构建过（web/dist 不存在）时静默跳过，不影响纯后端开发与测试。
+                生产打包顺序：先 cd web && pnpm build，再 mvn clean package。
+
+                ★ clean 不能省（2026-10-15 实测）：这个插件只往 target/classes/static
+                  里拷，**不清理旧文件**。Vite 每次构建的文件名带内容哈希，于是上一轮
+                  的旧 JS/CSS 会一直留在包里 —— 实测一次打包后 jar 里躺着 43 个 js，
+                  而实际在用的只有 17 个。功能上无害（index.html 只引用新哈希），
+                  但包白胖一倍，排查时也容易被旧文件误导。加 clean 就干净了。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-frontend</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../web/dist</directory>
+                                    <filtering>false</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

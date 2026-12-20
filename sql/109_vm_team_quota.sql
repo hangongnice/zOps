@@ -1,0 +1,61 @@
+CREATE TABLE IF NOT EXISTS team_vm_quota (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT,
+ team_id BIGINT NOT NULL,
+ user_id BIGINT NOT NULL,
+ max_vms INT NOT NULL DEFAULT 0,
+ max_vcpus INT NOT NULL DEFAULT 0,
+ max_memory_mb INT NOT NULL DEFAULT 0,
+ max_disk_gb INT NOT NULL DEFAULT 0,
+ updated_by VARCHAR(64) NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY uk_team_vm_quota_member (team_id, user_id),
+ KEY idx_team_vm_quota_team (team_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS team_vm_allocation (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT,
+ team_id BIGINT NOT NULL,
+ host_id BIGINT NOT NULL,
+ vm_name VARCHAR(64) NOT NULL,
+ vm_uuid VARCHAR(64) NULL,
+ owner_user_id BIGINT NULL,
+ owner_username VARCHAR(64) NULL,
+ vcpus INT NOT NULL DEFAULT 1,
+ memory_mb INT NOT NULL DEFAULT 512,
+ disk_gb INT NOT NULL DEFAULT 0,
+ state VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+ assigned_by VARCHAR(64) NULL,
+ assigned_at DATETIME NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY uk_team_vm_alloc_host_vm (host_id, vm_name),
+ KEY idx_team_vm_alloc_team_owner (team_id, owner_user_id),
+ KEY idx_team_vm_alloc_state_updated (state, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS team_vm_quota_request (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT,
+ team_id BIGINT NOT NULL,
+ applicant_id BIGINT NOT NULL,
+ applicant_name VARCHAR(64) NOT NULL,
+ current_vms INT NOT NULL DEFAULT 0,
+ current_vcpus INT NOT NULL DEFAULT 0,
+ current_memory_mb INT NOT NULL DEFAULT 0,
+ current_disk_gb INT NOT NULL DEFAULT 0,
+ requested_vms INT NOT NULL,
+ requested_vcpus INT NOT NULL,
+ requested_memory_mb INT NOT NULL,
+ requested_disk_gb INT NOT NULL,
+ reason VARCHAR(500) NOT NULL,
+ status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+ reviewer_id BIGINT NULL,
+ reviewer_name VARCHAR(64) NULL,
+ reviewed_at DATETIME NULL,
+ review_note VARCHAR(500) NULL,
+ expires_at DATETIME NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ KEY idx_vm_qr_team_status (team_id, status, created_at),
+ KEY idx_vm_qr_applicant (applicant_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

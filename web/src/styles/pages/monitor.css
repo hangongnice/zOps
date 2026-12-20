@@ -1,0 +1,53 @@
+.ridge-live .main .monitor-page .monitor-wall:not(.expanded){padding:14px;background:var(--bg-card);border-radius:15px;border:1px solid var(--border)}
+.ridge-live .main .monitor-page .monitor-wall .wall-brand h1{font-size:16px}
+.ridge-live .main .monitor-page .monitor-wall .view-mark{display:none}
+.ridge-live .main .monitor-page .monitor-wall .tile-field{gap:9px}
+.ridge-live .main .monitor-page .monitor-wall .wall-tools{gap:6px}
+.ridge-live .main .monitor-page .monitor-wall .fleet-counts{padding:0;border:0}
+.ridge-live .main .monitor-page .monitor-wall .host-status{padding:0;background:none}
+.ridge-live .main .monitor-page .monitor-wall .tile-id h2{font-size:14px}
+.ridge-live .main .monitor-page .monitor-live-layout{gap:16px}
+.ridge-live .main .monitor-page :is(.monitor-status-card,.monitor-resource-card,.monitor-range-card){padding:18px;border-radius:16px;min-width:0}
+.ridge-live .main .monitor-page .monitor-detail{gap:16px}
+.ridge-live .main .monitor-page :is(.monitor-time-buttons,.monitor-period){border-radius:10px;gap:6px}
+.ridge-live .main .monitor-page .monitor-status-rings{gap:12px}
+.ridge-live .main .monitor-page .monitor-status-item{border:1px solid var(--border);border-radius:12px;background:var(--bg-subtle);padding:12px 5px}
+.ridge-live .main .monitor-page .monitor-status-item:hover{border-color:var(--accent-border)}
+@media(max-width:1130px){
+  .ridge-live .main .monitor-page .monitor-live-layout{display:grid;grid-template-columns:minmax(0,1fr)}
+  .ridge-live .main .monitor-page .monitor-wall:not(.expanded){min-height:380px}
+}
+@media(max-width:767px){
+  .ridge-live .main .monitor-page .monitor-status-rings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ridge-live .main .monitor-page .monitor-status-item{padding:9px 3px}
+  .ridge-live .main .monitor-page :is(.monitor-status-card,.monitor-resource-card,.monitor-range-card){padding:9px}
+  .ridge-live .main .monitor-page .monitor-period-fields{flex-wrap:wrap;gap:7px}
+  .ridge-live .main .monitor-page .monitor-period-fields :is(select,input){min-width:0;width:100%}
+}
+.ridge-live .main .monitor-page .monitor-wall .tile-head{justify-content:flex-start;gap:6px}
+.ridge-live .main .monitor-page .monitor-wall .tile-head .tile-id{flex:1 1 100%}
+.ridge-live .main .monitor-page .monitor-wall .wall-tile{display:grid;grid-template-rows:auto auto 1fr auto;align-content:start}
+.ridge-live .main .monitor-page .monitor-wall .wall-tile .tile-foot{grid-row:4}
+.ridge-live .main .monitor-page .monitor-wall .wall-tile .wall-usage{align-self:start}
+.ridge-live .main .monitor-page .monitor-wall .tile-field{grid-auto-rows:minmax(160px,1fr)}
+.ridge-live .main .monitor-page :is(.monitor-resource-card,.monitor-sample-card)>.p-card-body{overflow-x:auto;scrollbar-width:thin;max-width:100%;min-width:0}
+.ridge-live .main .monitor-page :is(.monitor-resource-card,.monitor-sample-card) .monitor-samples{width:100%}
+.ridge-live .main .monitor-page .monitor-period{flex-shrink:0}
+.ridge-live .main .monitor-page .resource-actions{flex-wrap:wrap;align-items:center;min-width:0;max-width:100%}
+.ridge-live .main .monitor-page .resource-actions .host-select{min-width:140px}
+.ridge-live .main .monitor-page .monitor-time-buttons{flex:none}
+.ridge-live .main .monitor-page .monitor-status-item{min-width:0}
+.ridge-live .main .monitor-page .monitor-status-item>*{max-width:100%}
+@media (max-width:1000px){
+  .ridge-live .main .monitor-page .resource-actions{width:100%;justify-content:flex-start;gap:9px}
+  .ridge-live .main .monitor-page .resource-actions .monitor-host{flex:auto;min-width:155px}
+  .ridge-live .main .monitor-page .resource-actions .monitor-section{min-width:93px}
+  .ridge-live .main .monitor-page .monitor-status-rings{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-page .resource-actions .monitor-host{flex:1 1 calc(100% - 110px);max-width:calc(100% - 105px);width:auto}
+  .ridge-live .main .monitor-page .monitor-resource-card{padding:0}
+  .ridge-live .main .monitor-page .monitor-resource-card .monitor-samples{font-size:12px;white-space:normal;min-width:0;table-layout:fixed}
+  .ridge-live .main .monitor-page .monitor-resource-card .monitor-samples :is(td,th){padding:10px 5px;overflow-wrap:anywhere;white-space:normal}
+  .ridge-live .main .monitor-page .monitor-resource-card .monitor-samples th{font-size:12px;font-weight:550}
+}

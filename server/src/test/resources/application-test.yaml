@@ -1,0 +1,30 @@
+spring:
+  flyway:
+    enabled: false
+  # 测试一律用 H2 内存库，绝不碰本机 MySQL
+  datasource:
+    url: jdbc:h2:mem:aiops;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      # 测试环境下由 Hibernate 自动建表（正式运行是 none，由 sql/ 脚本管）
+      ddl-auto: create-drop
+    show-sql: false
+  sql:
+    init:
+      mode: never
+
+aiops:
+  jwt:
+    secret: test-secret-at-least-32-chars-long-ok
+    ttl: PT1H
+  credential:
+    key: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+
+logging:
+  level:
+    root: WARN
+    com.aiops: INFO
+aiops.parser.sandbox: process

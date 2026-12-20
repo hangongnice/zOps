@@ -1,0 +1,55 @@
+.ridge-live .main .database-page .db-probe-alert{color:var(--rz-red);background:var(--ui-danger);border:1px solid color-mix(in srgb,var(--rz-red) 20%,transparent)}
+.ridge-live .main .database-page :is(.db-meta-chip,.db-ver-tag,.db-back-btn,.db-st-link,.db-meta-host){font-size:12.5px;border-radius:8px}
+.ridge-live .main .database-page :is(.db-ver-tag,.db-meta-chip){
+ background:var(--bg-subtle);color:var(--text-secondary);border-color:var(--border-faint);font-weight:500
+}
+.ridge-live .main .database-page .db-status-ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:4px}
+.ridge-live .main .database-page .db-st-link{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;
+ color:var(--text-secondary);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px
+}
+.ridge-live .main .database-page .db-st-link:is(:hover,:focus-visible,[aria-pressed=true]){
+ color:var(--accent);background:var(--bg-hover);text-decoration:none
+}
+.ridge-live .main .database-page .db-main-card .p-card-head{
+ column-gap:12px;row-gap:12px;padding:16px 20px
+}
+.ridge-live .main .database-page .db-main-card :is(.p-card-leading,.p-card-actions){
+ gap:8px;flex-wrap:wrap;min-width:0
+}
+.ridge-live .main .database-page .db-main-card .p-card-leading .el-button{
+  margin:0;min-height:36px;padding-inline:12px;border-radius:8px
+}
+.ridge-live .main .database-page .db-main-card .p-card-leading .el-button>span{display:inline-flex;align-items:center;gap:6px}
+.ridge-live .main .database-page .db-main-card .p-card-leading .el-button:not(.el-button--primary){
+ color:var(--text-secondary);background:var(--bg-card);border:1px solid var(--border-strong)
+}
+.ridge-live .main .database-page .db-main-card .p-card-leading .el-button:not(.el-button--primary):is(:hover,:focus-visible){
+ background:var(--bg-hover);border-color:var(--accent-border);color:var(--accent)
+}
+.ridge-live .main .database-page .db-main-card .db-type-select{width:172px;max-width:100%}
+body .db-service-popup .el-dropdown-menu__item.db-stop-action{color:var(--rz-red)}
+body .db-service-popup .el-dropdown-menu__item.db-stop-action:is(:focus,:hover){color:var(--rz-red);background:var(--ui-danger)}
+body :is(.db-more-popup,.db-service-popup) .el-dropdown-menu__item{box-sizing:border-box;min-width:144px;min-height:36px}
+body :is(.db-more-popup,.db-service-popup) .el-dropdown-menu__item--divided{border-top:1px solid var(--border);margin:4px 6px}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-status-ops{margin-left:0;gap:4px}
+}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-status-card .db-status-left{gap:8px}
+}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-status-ops .db-st-link{padding-inline:6px}
+}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-main-card .p-card-head{padding:12px}
+}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-main-card .p-card-leading .el-button{padding-inline:9px;min-height:40px}
+}
+@media (max-width:600px){
+  .ridge-live .main .database-page .db-main-card .p-card-leading{gap:8px}
+}
+@media (max-width:600px){
+  body :is(.db-more-popup,.db-service-popup) .el-dropdown-menu__item{min-height:44px}
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">zOps 智维</string>
+    <string name="title_activity_main">zOps 智维</string>
+    <string name="package_name">com.zops.mobile</string>
+    <string name="custom_url_scheme">com.zops.mobile</string>
+</resources>

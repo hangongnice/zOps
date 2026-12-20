@@ -1,0 +1,76 @@
+# ============================================================
+# 生产环境 profile 模板（模板文件不入 classpath，也不会被 Spring 加载）
+#
+# 使用方式：
+#   1. 将副本放在 JAR 外的 config/application-prod.yaml。访问权限仅授予运行账号。
+#   2. 给每个实例单独提供 AIOPS_DB_URL、AIOPS_DB_USER 与 AIOPS_DB_PASSWORD
+#   3. 启动前必须设置环境变量（缺任何一个启动即失败，fail-fast）：
+#        AIOPS_JWT_SECRET       JWT 签名密钥，至少 32 字符随机串
+#                               生成示例（Linux/Mac）：openssl rand -base64 48
+#        AIOPS_CREDENTIAL_KEY   主机 SSH 密码的加密密钥，
+#                               64 个十六进制字符或恰好 32 个字符
+#                               生成示例：openssl rand -hex 32
+#        AIOPS_DB_PASSWORD      数据库密码
+#   4. 启动：
+#        java -jar deploy/zops.jar --spring.profiles.active=prod
+#
+# ★ 密钥安全：本模板刻意不给任何密钥留默认值 —— 环境变量缺失时
+#   Spring 解析占位符直接报错退出，杜绝「带着默认密钥上线」。
+#   应用自带的 SecurityStartupCheck 还会在启动时做第二道检查。
+# ============================================================
+
+spring:
+  datasource:
+    # 显式指定当前实例的数据源。
+    url: ${AIOPS_DB_URL}
+    username: ${AIOPS_DB_USER}
+    password: ${AIOPS_DB_PASSWORD}
+  jpa:
+    # 表结构一律由 sql/ 目录脚本管理，应用永不自动建表
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: Asia/Shanghai
+
+server:
+  # ★ 公网部署：默认只监听本机，由 Nginx/Caddy 终止 TLS 后反代。
+  #   容器/云主机按网络形态用 AIOPS_BIND_ADDRESS 覆盖，但 48080 绝不能直接暴露公网。
+  address: ${AIOPS_BIND_ADDRESS:127.0.0.1}
+  port: 48080
+
+# 全新实例创建首个账号时从进程环境注入 32 到 256 字符的 AIOPS_INITIAL_SETUP_TOKEN。
+# AIOPS_INSTANCE_EDITION 按实例指定 personal 或 enterprise，两版必须分库。
+# AIOPS_TEAM_WORKSPACE 仅在代理的 /team-edition/ 前缀下为 true，独立根路径为 false。
+# AIOPS_FLYWAY_ENABLED 默认 true。外部管理必须先运行到 sql/migrations.list 的最新版本。
+# AIOPS_MANAGED_ENABLED 控制托管写入，AIOPS_RELEASE_ENABLED 单独控制项目发布。
+# 初始化完成后撤下首次建号凭据。禁止把凭据写进此文件或构建目录。
+aiops:
+  jwt:
+    # ★ 无默认值：未设置 AIOPS_JWT_SECRET 时启动即失败
+    secret: ${AIOPS_JWT_SECRET}
+    ttl: PT8H
+  credential:
+    # ★ 无默认值：未设置 AIOPS_CREDENTIAL_KEY 时启动即失败
+    key: ${AIOPS_CREDENTIAL_KEY}
+  storage:
+    upload-dir: ${AIOPS_UPLOAD_DIR:uploads}
+  llm:
+    provider: ${AIOPS_LLM_PROVIDER:minimax}
+    custom-base-url: ${AIOPS_LLM_BASE_URL:}
+    # 留空 = 启动时从 /models 自动取，避免模型名写死
+    model: ${AIOPS_LLM_MODEL:}
+    timeout-seconds: 60
+    context-window: ${AIOPS_LLM_CONTEXT_WINDOW:128000}
+    temperature: 0.1
+    max-tokens: 4096
+  agent:
+    max-rounds: 0
+    max-total-seconds: 1800
+    max-history-messages: 60
+    max-concurrent-runs: 8
+
+logging:
+  level:
+    com.aiops: INFO
+    root: WARN

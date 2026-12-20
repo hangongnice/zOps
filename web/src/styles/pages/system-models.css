@@ -1,0 +1,4 @@
+.ridge-live .main .model-workspace .active-connection{background:var(--bg-card);padding:20px;border:1px solid var(--border);align-items:center;gap:12px}
+.ridge-live .main .model-workspace .model-emblem{border-radius:13px;background:var(--accent-soft);color:var(--accent);box-shadow:none}
+.ridge-live .main .model-workspace :is(.frame,.active-connection) h2:before{display:none}
+.ridge-live .main :is(.models-workspace,.security-workspace) :is(.am-prov-chip,.issue-row,.score-issues){border-color:var(--border)}

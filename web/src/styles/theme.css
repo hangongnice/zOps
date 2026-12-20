@@ -1,0 +1,739 @@
+/* ==================== 基础排版 ==================== */
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+@supports (height: 100dvh) {
+  html,
+  body,
+  #app {
+    height: 100dvh;
+  }
+}
+
+body {
+  /* 实际字体由当前主题令牌决定；字体不可用时使用系统回退栈。 */
+  font-family: var(--font-sans);
+  font-weight: var(--fw-body);
+  background: var(--bg-app);
+  color: var(--text);
+  font-size: var(--fs-base);
+  line-height: 1.65;
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;  /* 数字等宽：表格与指标不再跳字 */
+  transition: background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* 原生 radio / checkbox：系统默认是 Windows 的亮蓝，拉回同一色系 */
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--inverse-bg);
+}
+
+/* ==================== Element Plus 组件形态微调 ====================
+   颜色全部走 EP 变量 —— 随主题自动翻转，这里只管"形态"。
+   ==================================================================== */
+
+.el-input,
+.el-select,
+.el-textarea,
+.el-table,
+.el-dialog,
+.el-message,
+.el-message-box,
+.el-form,
+.el-tag,
+.el-checkbox,
+.el-radio,
+.el-switch,
+.el-pagination,
+.el-button {
+  font-family: inherit;
+}
+
+/* ---- 按钮：默认态白底浅边；主按钮=主色实心；全站统一按压反馈 ---- */
+.el-button {
+  box-shadow: none;
+  border-radius: var(--r-sm);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.el-button:not(.is-disabled):active {
+  transform: scale(0.98);
+}
+
+.el-button--default {
+  background: var(--el-fill-color-blank);
+  border-color: var(--el-border-color-hover);
+  color: var(--el-text-color-regular);
+}
+
+.el-button--default:hover,
+.el-button--default:focus {
+  background: var(--el-fill-color-light);
+  border-color: var(--el-border-color-darker);
+  color: var(--el-text-color-primary);
+}
+
+.el-button--primary:where(:not(.is-link,.is-text,.is-plain,.is-disabled)) {
+  border-color: var(--inverse-bg);
+  background: var(--inverse-bg);
+  color: var(--inverse-fg);
+}
+
+.el-button--primary:where(:not(.is-link,.is-text,.is-plain,.is-disabled)):hover,
+.el-button--primary:where(:not(.is-link,.is-text,.is-plain,.is-disabled)):focus {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--inverse-fg);
+}
+
+/* ---- 输入类：细边 + 主色聚焦描边 ---- */
+.el-input__wrapper,
+.el-select__wrapper {
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+  border-radius: var(--r-sm);
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--el-border-color-hover) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--text) inset;
+}
+
+.el-textarea__inner {
+  border-radius: var(--r-sm);
+}
+
+/* ---- 表单标签 ---- */
+.el-form-item__label {
+  color: var(--text-muted);
+}
+
+/* ---- 弹窗：更深的悬浮层次 + 边框与圆角分层 ---- */
+.el-dialog {
+  border-radius: var(--r-lg);
+  box-shadow: 0 24px 64px -16px rgb(var(--shadow-color) / 0.28),
+    0 8px 24px -8px rgb(var(--shadow-color) / 0.12);
+}
+
+.el-dialog__header {
+  padding: 18px 20px 10px;
+  margin-right: 0;
+}
+
+.el-dialog__title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.el-dialog__body {
+  padding: 8px 20px 4px;
+  color: var(--text);
+}
+
+.el-dialog__footer {
+  padding: 12px 20px 18px;
+}
+
+/* ---- 表格 ---- */
+.el-table {
+  --el-table-border-color: var(--border-faint);
+  --el-table-header-bg-color: var(--bg-subtle);
+  --el-table-row-hover-bg-color: var(--bg-hover);
+  font-size: var(--fs-sm);
+}
+
+.el-table th.el-table__cell {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-strong);
+  letter-spacing: 0.04em;
+  height: 40px;
+}
+
+.el-table td.el-table__cell {
+  border-bottom-color: var(--border-faint);
+  /* 52px 的行高松而不可扫；压到 44px，密度与 15.5px 正文匹配 */
+  height: 44px;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.el-table tr:hover > td.el-table__cell {
+  background: var(--bg-hover);
+}
+
+.el-table .cell {
+  line-height: 1.5;
+  /* 数字列等宽对齐，时间/用时/数值列不再忽长忽短 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 标签与提示 ---- */
+.el-tag {
+  border-radius: var(--r-sm);
+}
+
+.el-message {
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px var(--el-mask-color);
+}
+
+/* 反馈气泡：从上方轻轻落下，靠 --ease-pop 自带的过冲收尾（Q 弹），
+   不加额外回弹帧，避免廉价弹簧感。2.5 秒自动消失的时长在
+   plugins/element-plus.ts 里统一注入，调用方不用逐处写 duration。 */
+.el-message.is-center.el-message-fade-enter-active {
+  animation: message-pop-in var(--dur-slow) var(--ease-pop);
+}
+
+@keyframes message-pop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.el-empty__description p {
+  color: var(--text-faint);
+}
+
+/* ---- 弹窗与确认框入场：遮罩淡入 + 面板自下方轻回弹落定
+   （覆盖 EP 默认的直上直下；类名取自 EP 的 dialog-fade / fade-in-linear
+   过渡，将来升级 EP 若失效，会自动退回 EP 默认动画，不会坏） ---- */
+.dialog-fade-enter-active {
+  animation: mask-fade-in var(--dur-base) var(--ease-out);
+}
+
+.dialog-fade-enter-active .el-dialog {
+  animation: dialog-pop-in var(--dur-slow) var(--ease-pop);
+}
+
+.fade-in-linear-enter-active .el-message-box {
+  animation: dialog-pop-in var(--dur-slow) var(--ease-pop);
+}
+
+@keyframes dialog-pop-in {
+  0% {
+    transform: translate3d(0, 18px, 0) scale(0.97);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+/* ---- 页面容器 ---- */
+.sk-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-app);
+  padding: var(--page-pad) 36px 56px;
+  box-sizing: border-box;
+}
+
+/* ---- 页头 ---- */
+.sk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: var(--page-max);
+  margin: 0 auto 24px;
+}
+
+.sk-back {
+  display: inline-block;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  margin-bottom: 8px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.sk-back:hover {
+  color: var(--text);
+}
+
+.sk-title {
+  margin: 0 0 8px;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.sk-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  max-width: 64ch;
+}
+
+/* ---- 内容区：统一宽度 + 统一卡片间距 ---- */
+.sk-body {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/*
+ * 页头之外的直接子块（筛选栏、标签栏等）也要跟页头同宽同起点。
+ * 之前只有 .sk-body 有约束，.filter-bar 之类贴左排版，宽屏下标题在中间、
+ * 标签栏在最左，两边对不齐 —— 看起来像没排好版。
+ */
+.sk-page > .filter-bar,
+.sk-page > .tabs,
+.sk-page > .seg-tabs {
+  max-width: var(--page-max);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/*
+ * 页头与内容块共用一个居中容器。
+ *
+ * <p>之前页头自己 max-width + margin:auto、内容块另有一套约束，两套规则各算各的，
+ * 宽屏下标题与内容对不齐。这里把页头也放进同一个 .sk-body 式容器里，
+ * 两者必然对齐。
+ */
+.sk-page {
+  --page-inner: min(100%, var(--page-max));
+}
+
+.sk-page > .sk-head,
+.sk-page > .sk-body,
+.sk-page > .sk-card,
+.sk-page > .fm-layout {
+  width: var(--page-inner);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.sk-page > .sk-head {
+  margin-bottom: 24px;
+}
+
+/* 页面内容分层入场：sk-body 的直接子块依次轻落（50ms 一级），
+   配合路由级过渡形成「页起 → 块落」的两层节奏。
+   统计行（总览/审计）内部自带 60ms 错峰，整行排除在外 */
+.sk-body > * {
+  animation: rise-in var(--dur-base) var(--ease-out) both;
+}
+
+.sk-body > *:nth-child(2) { animation-delay: var(--dur-stagger-step); }
+.sk-body > *:nth-child(3) { animation-delay: calc(var(--dur-stagger-step) * 2); }
+.sk-body > *:nth-child(4) { animation-delay: calc(var(--dur-stagger-step) * 3); }
+.sk-body > *:nth-child(5) { animation-delay: calc(var(--dur-stagger-step) * 4); }
+.sk-body > *:nth-child(6) { animation-delay: calc(var(--dur-stagger-step) * 5); }
+
+.sk-body > .stat-row {
+  animation: none;
+}
+
+/* ---- 卡片：纯白浮在暖灰纸面上，细边 + 双层极淡阴影共同分层 ---- */
+.sk-card {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 20px 24px;
+  box-shadow: var(--shadow-card);
+}
+
+/* 表格卡片：内容自己带边距，卡片不再包一层内边距 */
+.sk-card--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.sk-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.sk-card-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin: 0;
+}
+
+/* ---- 按钮：三档，全站只有这三种；裸 .sk-btn 默认落到次要按钮令牌，避免深色主题退化为浏览器白灰底 ---- */
+.sk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.sk-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* 主按钮：主色实心。一页只有一个；悬浮时轻轻抬起一层投影 */
+.sk-btn-primary {
+  background: var(--inverse-bg);
+  border-color: var(--inverse-bg);
+  color: var(--inverse-fg);
+}
+
+.sk-btn-primary:hover:not(:disabled) {
+  background: var(--brand-solid-hover, var(--accent-hover));
+  border-color: var(--brand-solid-hover, var(--accent-hover));
+  color: var(--inverse-fg);
+  box-shadow: 0 6px 16px rgb(var(--shadow-color) / 0.18);
+}
+
+/* 次要按钮：白底浅边 */
+a.sk-btn { text-decoration: none; }
+.sk-btn-ghost {
+  background: var(--bg-input);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sk-btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* 轻按钮：无边框，靠文字本身。最常用，放在表格行内 */
+.sk-btn-quiet {
+  height: 30px;
+  padding: 0 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  font-weight: var(--fw-body);
+}
+
+.sk-btn-quiet:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+/* 危险按钮：文字红，不实心 —— 实心红留给"确认删除"那种不可逆的最终动作 */
+.sk-btn-danger {
+  background: transparent;
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.sk-btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* 按压反馈：整颗按钮轻轻一沉，所有档位共用 */
+.sk-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.sk-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:root[data-theme="night"] .sk-btn:disabled:not(.sk-btn-primary) {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--text-muted);
+  opacity: 0.68;
+}
+
+/* ---- 空状态：全站统一的"没人没数据"长什么样 ----
+   结构：图标 → 标题 → 一句解释 →（可选）一个入口按钮 */
+.sk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.sk-empty.compact {
+  padding: 28px 20px;
+  gap: 8px;
+}
+
+.sk-empty-ico {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.sk-empty-orbit {
+  position: absolute;
+  inset: -7px;
+  width: calc(100% + 14px);
+  height: calc(100% + 14px);
+  color: var(--accent);
+  pointer-events: none;
+}
+.sk-empty-orbit ellipse { stroke: currentColor; stroke-width: .8; opacity: .35; }
+.sk-empty-orbit circle { fill: currentColor; opacity: .7; }
+
+.compact .sk-empty-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.sk-empty-title {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.sk-empty-sub {
+  margin: 0;
+  max-width: 46ch;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
+.sk-empty .sk-btn {
+  margin-top: 8px;
+}
+
+/* ---- 表格行内操作：一行摆得下，不把行撑成两行 ---- */
+.sk-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+/* 分隔线：把"主操作"与"破坏性操作"分开 */
+.sk-row-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 4px;
+  flex: none;
+}
+
+/* ---- 键盘可达性：统一焦点环（主色随主题翻转） ---- */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-loading { padding: 48px 20px; text-align: center; color: var(--text-faint); font-size: var(--fs-sm); }
+button { touch-action: manipulation; }
+
+/* ---- 跳过导航：键盘用户第一下 Tab 就能跳进主内容 ---- */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  background: var(--inverse-bg);
+  color: var(--inverse-fg);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/**
+ * 只给屏幕阅读器的文本：视觉上不可见，但仍在无障碍树里。
+ *
+ * 用途：页面缺语义标题时补一个 h1、给无文字的图标按钮补说明。
+ * 不要用 display:none / visibility:hidden —— 那样读屏软件也读不到。
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* WCAG 2.2 SC 2.5.8：指针目标至少 24×24 CSS px。
+   只抬高 label 的行高，不动内部方框尺寸 —— 改方框会连带挪动对勾/圆点的位置。 */
+.el-checkbox,
+.el-radio {
+  min-height: 24px;
+}
+
+/* ---- 路由切换过渡：离场快、进场稍慢，翻页利落不拖 ---- */
+.page-enter-active {
+  transition: opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.page-leave-active {
+  transition: opacity var(--dur-fast) var(--ease-in-out),
+    transform var(--dur-fast) var(--ease-in-out);
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+@keyframes mask-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ====================================================================
+   动效公共件 —— 全站统一的动画语言
+   --------------------------------------------------------------------
+   rise-in       入场：8px 抬升 + 淡入（消息、卡片、行内容）；
+   rise-in-side  入场：横向滑入（右侧的「我」消息气泡）；
+   pop-in        锚定弹出面板：模型 / 主机 / 上下文 / 用量 / 右键菜单，
+                 自锚点方向轻微回弹展开（origin 放在底边之外一点，
+                 面板都在触发按钮上方展开，看起来像从按钮里长出来）。
+   用法：直接给元素挂 .rise-in / .pop-in 类；scoped 样式里也可以直接
+   引用这些 keyframes 名（局部没定义同名 keyframes 时不会被改名）。
+   动效固定为完整档：产品上不提供「减少动效」，也不跟随系统设置
+   （刻意取舍，理由见 DESIGN.md 第九节），新动画无需再写降级分支。
+   ==================================================================== */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes rise-in-side {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+
+.rise-in {
+  animation: rise-in var(--dur-base) var(--ease-out) both;
+}
+
+.pop-in {
+  transform-origin: 50% calc(100% + 6px);
+  animation: pop-in var(--dur-base) var(--ease-pop) both;
+}
+
+/* ==================== 窄桌面（≤1180px）==================== */
+
+/* 1024–1180 这一段窗口里，232px 侧栏 + 1200px 内容上限会让指标卡被压到文字换行，
+   侧栏先收窄一档，把宽度让给内容区。 */
+@media (max-width: 1180px) {
+  :root {
+    --sidebar-w: 208px;
+    --page-pad: 20px;
+  }
+}
+
+.el-button.is-link.el-button--primary:not(.is-disabled) { color:var(--accent); }
+.el-button.is-link.el-button--primary:not(.is-disabled):hover { color:var(--accent-hover); }
+.el-button.is-link.el-button--danger:not(.is-disabled),.el-button.is-link.el-button--danger:not(.is-disabled):hover { color:var(--danger); }
+.unsaved-notice { color:var(--warn-text, var(--warn)); padding:10px 14px; background:var(--warn-soft); border:1px solid var(--warn-border); border-radius:var(--r-sm); font-size:var(--fs-sm); }

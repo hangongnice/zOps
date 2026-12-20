@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>记忆库布局预览</title>
+    <style>
+      /* 只复刻 BasicLayout 的外壳几何（那几条规则写在组件的 scoped 样式里，
+         预览页取不到），内容区宽度必须与线上完全一致，测量才有意义。
+         .workspace-toolbar 高 56px、下边距 7px —— 页面实际可用高度要减掉这一段。 */
+      html, body, #app { height: 100%; margin: 0; padding: 0; }
+      body { overflow: hidden; }
+      .app {
+        display: flex;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--bg-app);
+      }
+      .sidebar {
+        width: var(--sidebar-w, 196px);
+        flex: none;
+        box-sizing: border-box;
+        background: var(--bg-sidebar);
+        border-right: 1px solid var(--border);
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/preview/memory-preview.ts"></script>
+  </body>
+</html>

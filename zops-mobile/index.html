@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="referrer" content="no-referrer" />
+    <script>
+      // 在 WebView 绘制第一帧前恢复外观。旧版 v2.theme 继续用于棱镜。
+      const prefs = document.documentElement.dataset
+      const systemTheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      prefs.skin = 'prism'
+      prefs.prism = systemTheme
+      prefs.tide = 'light'
+      try {
+        const skin = localStorage.getItem('v2.skin')
+        if (skin === 'tide') prefs.skin = skin
+        for (const id of ['prism', 'tide']) {
+          const mode = localStorage.getItem(id === 'prism' ? 'v2.theme' : 'v2.theme.' + id)
+          if (mode === 'light' || mode === 'dark') prefs[id] = mode
+        }
+      } catch {}
+      prefs.theme = prefs[prefs.skin]
+    </script>
+    <style>
+      html {
+        background: var(--app-bg);
+        --app-bg: #f3f6fa;
+      }
+      html[data-skin='tide'] {
+        --app-bg: #f2f6fb;
+      }
+      html[data-theme='dark'] {
+        color-scheme: dark;
+        --app-bg: #101115;
+      }
+      html[data-skin='tide'][data-theme='dark'] {
+        --app-bg: #0d1117;
+      }
+    </style>
+    <title>zOps 智维</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,196 @@
+spring:
+  flyway:
+    enabled: ${AIOPS_FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: 117
+    locations: classpath:db/migration
+  application:
+    name: aiops
+  profiles:
+    # 默认 prod，不是 local。
+    #
+    # 打包出来的 jar 直接 `java -jar` 就会用这个默认值。以前默认是 local，
+    # 而 application-local.yaml 又被排除在 jar 之外 —— 于是交付出去的 jar
+    # 一启动就因为「没有数据源」崩溃，提示还写着「请激活 local profile」
+    # （local 本来就是激活的），把人引到「不切 prod、硬补数据源」的路上，
+    # 而那条路上的默认密钥是公开常量。
+    #
+    # 本机开发不需要改这里：spring-boot-maven-plugin 已把 `spring-boot:run`
+    # 的默认 profile 设为 local（见 pom.xml），jar 的默认与开发环境互不影响。
+    active: ${AIOPS_PROFILE:prod}
+  jpa:
+    hibernate:
+      # 永不自动建表 —— 表结构一律由 sql/ 目录下的脚本管理并版本化
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: Asia/Shanghai
+  lifecycle:
+    # 停机阶段的最长等待。超过就强杀。
+    timeout-per-shutdown-phase: 45s
+  # 两版共用源码。连接地址与专用账号由对应版本的启动器提供，防止误连旧库。
+  datasource:
+    url: ${AIOPS_DB_URL}
+    username: ${AIOPS_DB_USER}
+    password: ${AIOPS_DB_PASSWORD}
+
+server:
+  # 仅信任 Tomcat 默认内网/回环代理；公网入口必须清理客户端传入的转发头。
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      host-header: X-Forwarded-Host
+      port-header: X-Forwarded-Port
+      protocol-header: X-Forwarded-Proto
+  # 绑定地址。默认只绑回环：服务不对外网暴露，前面由 TLS 反向代理接管
+  # 要直接对外提供服务，显式设 AIOPS_BIND_ADDRESS=0.0.0.0。绑定回环不会豁免密钥校验：
+  # SecurityService 在所有环境拒绝公开默认/弱密钥；prod 下安全自检也不因绑定回环而放行。
+  address: ${AIOPS_BIND_ADDRESS:127.0.0.1}
+  # 后端端口。5173 留给前端的 Vite 开发服务器（见 web/vite.config.ts），两个不能撞车。
+  #
+  # 开发阶段（改前端要立刻见效）：IDEA 跑后端占 48080，另外跑 pnpm dev 占 5173，
+  #   浏览器开 http://localhost:5173 —— 改 .vue 文件保存即生效，不用编译。
+  # 交付/部署（单个 jar）：后端会连同 web/dist 里的页面一起发在 48080，
+  #   只需开这一个端口，见下面的 static-locations。
+  port: 48080
+  # 优雅停机：先停止接收新请求，再等正在跑的活干完（最多等下面那个时限）。
+  # 不开这个的话，停机时正在跑的排查（最长 30 分钟）会被硬切 ——
+  # SSE 立即断开，前端报错，会话卡在「进行中」状态，实际命令可能还挂在目标主机上。
+  shutdown: graceful
+  # 文本压缩：只列可压缩的文本类型。刻意不包含 text/event-stream，
+  # 否则 SSE 会被缓冲压缩，实时输出变成成块到达。
+  compression:
+    enabled: true
+    min-response-size: 2KB
+    mime-types: text/html,text/css,text/plain,text/xml,text/javascript,application/javascript,application/json,application/xml,application/manifest+json,image/svg+xml
+
+spring.web.resources:
+  # 注意：这里用「追加」，不是「替换」。
+  #   默认值 classpath:/META-INF/resources/, classpath:/resources/, classpath:/static/,
+  #   classpath:/public/ 必须原样保留 —— 打包后网页在 jar 的 classpath:/static 下，
+  #   覆盖掉就找不到页面了。
+  #
+  # 有意不追加 file:../web/dist/ 与 file:web/dist/：否则开发期访问 48080 会看到
+  # 上一次构建的旧页面，容易开错地址。开发期 48080 只服务 /api，页面统一走 5173。
+  # 交付不受影响：打包后网页位于 jar 内的 classpath:/static，使用上面的默认值。
+  static-locations: classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/
+
+spring.servlet.multipart:
+  resolve-lazily: true
+  # multipart 使用磁盘临时文件；普通上传 1GiB，文件管理兼容入口 10GiB。
+  # 主入口仍走 8MiB 分片；认证和账号限频在 multipart 解析前执行。
+  max-file-size: 10GB
+  max-request-size: 10241MB
+  file-size-threshold: 0B
+
+aiops:
+  cluster:
+    multi-instance-enabled: ${AIOPS_MULTI_INSTANCE_ENABLED:false}
+    node-id: ${AIOPS_NODE_ID:}
+    redis:
+      uri: "${AIOPS_REDIS_URI:redis://127.0.0.1:6379/0}"
+      timeout-ms: ${AIOPS_REDIS_TIMEOUT_MS:2000}
+      key-prefix: "${AIOPS_REDIS_KEY_PREFIX:zops:}"
+  jwt:
+    # 生产环境必须用环境变量 AIOPS_JWT_SECRET 覆盖；默认值仅供本机开发
+    secret: ${AIOPS_JWT_SECRET:dev-secret-do-not-use-in-prod-please-rotate}
+    ttl: PT8H
+  credential:
+    # 主机 SSH 密码的加密密钥。生产环境必须用环境变量 AIOPS_CREDENTIAL_KEY 覆盖。
+    # 格式：64 个十六进制字符，或恰好 32 个字符（取 UTF-8 字节）。
+    # 密钥一旦更换，库里已有的密文将无法解密 —— 这是预期行为。
+    key: ${AIOPS_CREDENTIAL_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+  storage:
+    # 上传文件的存放目录（相对 server 目录，也可用绝对路径）。
+    # 已在 .gitignore 中排除，上传的内容不进版本库。
+    upload-dir: ${AIOPS_UPLOAD_DIR:uploads}
+  k8s:
+    network-modes: ${AIOPS_K8S_NETWORK_MODES:PRIVATE,VPN,PUBLIC_WG}
+    # 经管理员核实的一对一映射，按主机 ID 和已确认的 SSH 指纹绑定，多个条目用逗号分隔。
+    external-mappings: ${AIOPS_K8S_EXTERNAL_MAPPINGS:}
+  managed:
+    # 默认启用托管操作，包括 K3s 安装、网站、容器、SSH 配置和磁盘管理。
+    # 各项操作仍需通过主机和部署授权。设为 false 并重启可关闭。
+    enabled: ${AIOPS_MANAGED_ENABLED:true}
+  legacy-upload:
+    # 旧 multipart 入口专用暂存目录；生产部署应挂载到有独立配额的卷。
+    temp-dir: ${AIOPS_LEGACY_UPLOAD_TEMP:${java.io.tmpdir}/opsmind-legacy-upload}
+    max-file-bytes: ${AIOPS_LEGACY_UPLOAD_MAX_BYTES:268435456}
+    max-concurrent: ${AIOPS_LEGACY_UPLOAD_MAX_CONCURRENT:2}
+  upload:
+    # 分片大小：8MB，与 nginx client_max_body_size 10m 留出余量
+    chunk-size: 8388608
+    # 普通附件（含图片）1GiB，文件管理 10GiB；分片仍为 8MiB。
+    max-attachment-bytes: 1073741824
+    max-transfer-bytes: 10737418240
+    # 按账号计整次上传，分片和续传不重复计数。
+    rate-per-minute: 10
+    rate-per-hour: 60
+    # 未完成的上传会话保留 24 小时，供断点续传
+    session-ttl-hours: 24
+  ssh:
+    # 建连 + 握手超时
+    connect-timeout-ms: 10000
+    # 单条命令执行超时（秒）。超时会强制断开 channel 并返回已产生的部分输出
+    exec-timeout-seconds: 20
+  llm:
+    # 厂商预设 ID，见 ProviderPreset（minimax / volcengine / deepseek / zhipu /
+    # opencode-go / local / custom）。四个云端厂商的 base_url 均已验证有效。
+    provider: ${AIOPS_LLM_PROVIDER:minimax}
+    # provider=custom 时生效的接口地址
+    custom-base-url: ${AIOPS_LLM_BASE_URL:}
+    # 模型名。留空 = 启动时从 /models 自动取；不写死模型名，避免模型下线后无法启动
+    model: ${AIOPS_LLM_MODEL:}
+    timeout-seconds: 60
+    # 模型上下文窗口（token），仅用于界面显示"上下文已用/总量"
+    context-window: ${AIOPS_LLM_CONTEXT_WINDOW:128000}
+    # 诊断场景要稳定、不要发挥
+    temperature: 0.1
+    max-tokens: 4096
+    # 默认强制 https（含回环），生产环境同样生效，避免 API Key 明文发送。
+    # 本机开发需要的放宽项在 application-local.yaml 中单独开启。
+    allow-insecure-base-url: ${AIOPS_LLM_ALLOW_INSECURE:false}
+  agent:
+    # 对话式 Agent 的熔断参数。必须保留硬性限制，
+    # 触发限制时应如实告知用户「被限住」，而不是「查完了」。
+    #
+    # 0 = 不限制该道闸（见 AgentProperties）。
+    # 轮次默认不限制：系统提示词要求"一次只查一件事"，复杂故障的
+    #"发现→定位→修复→复查"闭环很容易超过 12 轮，硬截断会给出证据链不完整的结论。
+    # 注意：不限制轮次之后，max-history-messages 就是唯一限制上下文规模的东西了 ——
+    # AgentLoop 每轮结束会裁剪本次 run 的 history，裁不到就会一路涨到模型接口报 400。
+    max-rounds: ${AIOPS_AGENT_MAX_ROUNDS:0}
+    # 时长是唯一能拦住"跑飞一整夜"的东西，留着。30 分钟够复杂排查跑完。
+    # 真要不限制就设成 0 —— 那时启动日志会打一条 WARN 留痕。
+    max-total-seconds: ${AIOPS_AGENT_MAX_TOTAL_SECONDS:1800}
+    # 单次运行内的上下文上限（不含开头的 system 提示词）。
+    # 每轮结束裁一次，保证轮次不限时上下文仍然收敛。
+    max-history-messages: 60
+    # 同时受理的排查数上限；0 = 关闭应用层准入限制（线程池仍有硬上限）。满了会当场返回 429，
+    # 而不是让请求进队列干等。默认 8 个并发，WorkerConfig 最大线程数 12，且不排队。
+    # 若要提高此值，需同步调高 WorkerConfig 的线程池上限。
+    max-concurrent-runs: ${AIOPS_AGENT_MAX_CONCURRENT_RUNS:8}
+
+logging:
+  level:
+    com.aiops: INFO
+  # 平台自身的运行日志落一份到磁盘。
+  #
+  # 以前只进 stdout（生产上靠 docker logs 看），日志审计里的「系统日志」页签
+  # 就没有任何可读的数据源。这里按天切分并保留 14 天，单文件 50MB 封顶：
+  # 平台跑一年也不会把磁盘吃满，同时「几天前出过什么错」还能翻回去看。
+  #
+  # 目录必须在容器里挂出来（compose 里映射 /var/log/opsmind），
+  # 否则容器重建日志就没了。
+  file:
+    name: ${AIOPS_LOG_DIR:logs}/aiops.log
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 14
+      total-size-cap: 1GB
+      file-name-pattern: ${AIOPS_LOG_DIR:logs}/aiops.%d{yyyy-MM-dd}.%i.log.gz
+  pattern:
+    # 与「系统日志」页签的解析规则对应：时间 + 级别 + 线程 + 类名 + 正文。
+    # 改这里要同步 AiopsLogService 的正则，否则那一页会解析不出级别。
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"

@@ -1,0 +1,13 @@
+{
+  "appId": "com.zops.mobile",
+  "appName": "zOps 智维",
+  "webDir": "dist",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto",
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "loggingBehavior": "none"
+}

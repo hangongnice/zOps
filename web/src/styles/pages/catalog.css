@@ -1,0 +1,15 @@
+.ridge-live .main .expert-directory :is(.directory-filters,.surface,.catalog-head),.ridge-live .main .app-store-page .as-card{border-radius:15px;background:var(--bg-card);border:1px solid var(--border);box-shadow:var(--rz-shadow)}
+.ridge-live .main .expert-directory .filter-fields nav button,.ridge-live .main .as-cats .as-cat{padding:8px 12px;border-radius:9px;border:1px solid transparent;box-shadow:none;font-size:13px;font-weight:500;color:var(--rz-fg)}
+.ridge-live .main .expert-directory .filter-fields nav button[aria-pressed=true],.ridge-live .main .as-cats .as-cat[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);box-shadow:none}
+.ridge-live .main .expert-directory .filter-fields button:hover,.ridge-live .main .as-cats .as-cat:hover{background:var(--bg-hover);color:var(--accent)}
+.ridge-live .main .expert-directory .rail-heading h2,.ridge-live .main .expert-directory .catalog-title h2,.ridge-live .main .as-browser .as-tools h2{font-weight:620;font-size:16px;color:var(--text);padding:0}
+.ridge-live .main .expert-directory .roster,.ridge-live .main .app-store-page .as-grid:where(:not(.compact)){gap:15px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(274px,100%),1fr))}
+.ridge-live .main .expert-directory .ex-card,.ridge-live .main .as-grid:where(:not(.compact)) .as-card{padding:19px;gap:13px;min-width:0;transition:box-shadow .2s var(--ui-ease),border-color .2s,transform .2s var(--ui-ease)}
+.ridge-live .main .expert-directory .ex-card:hover,.ridge-live .main .as-grid:where(:not(.compact)) .as-card:hover{box-shadow:0 6px 18px #1835690b;transform:translateY(-2px);border-color:var(--accent-border)}
+.ridge-live .main .expert-directory .profile-head,.ridge-live .main .as-grid:where(:not(.compact)) .as-card header{gap:13px;align-items:center}
+.ridge-live .main .expert-directory .ex-name,.ridge-live .main .as-grid:where(:not(.compact)) .as-card h3{font:600 16px/1.5 var(--font-sans);letter-spacing:-.25px}
+.ridge-live .main .expert-directory .ex-card-mode,.ridge-live .main .as-card .as-state{font-size:11.5px;border-radius:6px;padding:3px 7px}
+.ridge-live .main .expert-directory .card-foot,.ridge-live .main .as-grid:where(:not(.compact)) .as-card footer{border-top:1px solid var(--border);padding-top:12px}
+@media (max-width:767px){
+  .ridge-live .main .expert-directory :is(.directory-filters,.catalog-head),.ridge-live .main .expert-directory .ex-card,.ridge-live .main .as-grid:where(:not(.compact)) .as-card{padding:14px;gap:10px}
+}

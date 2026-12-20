@@ -1,0 +1,111 @@
+.rz-hero{position:relative;padding:24px 29px 25px;isolation:isolate}
+.rz-numbers{margin-top:24px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:57%;max-width:805px}
+.rz-numbers button{text-align:left;position:relative}
+.rz-numbers button+button{padding-left:clamp(15px,2.05vw,43px)}
+.rz-numbers button+button:before{content:"";height:45px;border-left:1px solid var(--border);position:absolute;left:0;top:11px}
+.rz-numbers span{gap:8px;color:var(--rz-fg);font-size:14px;white-space:nowrap}
+.rz-numbers b{display:block;font-size:35px;line-height:1.15;letter-spacing:-1.2px;font-weight:600;margin-top:8px}
+.rz-start{min-height:160px}
+.rz-start h1{font-size:24px;margin:0;color:var(--text)}
+.rz-start p{margin:10px 0 17px;color:var(--text-muted);font-size:14px}
+.ridge-live .main .rz-hero.rz-start{min-height:165px}
+.ridge-live .main .rz-hero.rz-start .rz-btn{width:fit-content}
+@media (max-width:1300px){
+  .rz-numbers{width:62%}
+}
+@media (max-width:1300px){
+  .rz-hero .rz-art{width:50%}
+}
+@media (max-height:820px){
+  .rz-hero{padding:18px 24px}
+}
+@media (max-height:820px){
+  .rz-numbers{margin-top:16px}
+}
+@media (max-height:820px){
+  .rz-numbers b{font-size:31px}
+}
+@media (max-width:1130px){
+  .rz-numbers{width:68%}
+}
+@media (max-width:1130px){
+  .rz-numbers button+button{padding-left:15px}
+}
+@media (max-width:1130px){
+  .rz-hero .rz-art{width:46%}
+}
+@media (max-width:1130px){
+  .rz-numbers span{font-size:13px}
+}
+@media (max-width:767px){
+  .rz-hero{padding:16px}
+}
+@media (max-width:767px){
+  .rz-numbers{width:100%;margin-top:23px}
+}
+@media (max-width:767px){
+  .rz-numbers button+button{padding-left:10px}
+}
+@media (max-width:767px){
+  .rz-numbers b{font-size:25px}
+}
+@media (max-width:767px){
+  .rz-numbers span{font-size:12px;gap:4px}
+}
+@media (max-width:767px){
+  .rz-numbers .rz-i{height:14px;width:14px}
+}
+@media (max-width:767px){
+  .rz-numbers button+button:before{height:33px}
+}
+@media (max-width:767px){
+  .rz-hero .rz-art{width:53%;height:88px;inset:0 0 auto auto;mask-image:linear-gradient(0deg,transparent,black 40%),linear-gradient(90deg,transparent,black 45%);mask-composite:intersect}
+}
+@media (max-width:540px){
+  .rz-hero{padding:14px 12px}
+}
+@media (max-width:540px){
+  .rz-hero .rz-art{width:52%;height:77px}
+}
+@media (max-width:540px){
+  .rz-numbers button+button{padding-left:8px}
+}
+@media (max-width:540px){
+  .rz-numbers .rz-i{display:none}
+}
+@media (max-width:540px){
+  .rz-numbers span{font-size:11.5px}
+}
+@media (max-width:540px){
+  .rz-numbers b{font-size:24px}
+}
+@media (max-width:540px){
+  .rz-start p{max-width:70%}
+}
+.ridge-live .rz-start .rz-section-title{display:block}
+@media (max-width:767px){
+  .ridge-live .main .rz-hero.rz-start .rz-art{height:75px}
+}
+.ridge-live .rz-hero .rz-numbers button,.ridge-live .rz-hero .rz-numbers button:focus-visible{appearance:none;border:0;background:none;font-family:inherit;font-size:inherit;cursor:pointer;color:var(--text);padding-block:0;min-width:0}
+.ridge-live .rz-hero .rz-numbers button:first-child{padding-left:0}
+.ridge-live .rz-hero .rz-numbers button b{transition:color .18s,transform .18s var(--ui-ease)}
+.ridge-live .rz-hero .rz-numbers button:hover b{transform:translateX(3px);color:var(--tone,var(--accent))}
+.ridge-live .rz-hero .rz-title :is(.rz-ib,.rz-link){font-weight:510}
+@media (max-width:767px){
+  .ridge-live .main :is(.welcome-page,.team-overview-page,.platform-board) .rz-start .rz-section-title{font-size:21px}
+}
+@media (max-width:767px){
+  .ridge-live .main .platform-board .rz-start .rz-actions{margin-top:8px}
+}
+@media (max-width:767px){
+  .ridge-live .main .rz-hero.rz-start .rz-art{mask-image:linear-gradient(0deg,transparent,black 53%),linear-gradient(90deg,transparent,black 55%);mask-composite:intersect}
+}
+@media (max-width:460px){
+  .ridge-live .main .rz-numbers>button+button{padding-inline-start:6px}
+}
+@media (max-width:460px){
+  .ridge-live .main .rz-start .rz-actions .rz-btn{font-size:12px;padding-inline:8px}
+}
+@media (max-width:767px){
+  .ridge-live .main .rz-start .rz-section-title{font-size:20px}
+}

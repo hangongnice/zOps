@@ -1,0 +1,32 @@
+.ridge-live .main .inbox-page .inbox-grid{background:transparent;box-shadow:none;border:0;border-radius:0;gap:var(--rz-gap);align-items:stretch}
+.ridge-live .main .inbox-grid :is(.list,.notification-detail){border-radius:16px;background:var(--bg-card);border:1px solid var(--border);box-shadow:var(--rz-shadow);min-width:0;overflow:hidden}
+.ridge-live .main .inbox-grid .list{display:flex;flex-direction:column}
+.ridge-live .main .inbox-page .inbox-grid .list-body{overflow:auto;min-height:0;scrollbar-width:thin}
+.ridge-live .main .inbox-page .inbox-grid .notification-row{width:calc(100% - 16px);margin-inline:8px;border-radius:10px;border:1px solid transparent;min-height:64px;padding:12px 14px;transition:background .15s,border-color .16s}
+.ridge-live .main .inbox-grid .notification-row:is(.selected,[aria-current=true],.active,.is-selected){background:var(--accent-soft);border-color:var(--accent-border)}
+.ridge-live .main .inbox-grid .notification-row:hover{background:var(--bg-hover)}
+.ridge-live .main .inbox-grid .day{background:none;border:0;color:var(--text-muted);padding-inline:19px}
+.ridge-live .main .inbox-grid .split-bar{padding:0 17px;min-height:56px;gap:7px}
+.ridge-live .main .inbox-grid .list-search{padding:12px 16px}
+.ridge-live .main .inbox-grid .search-box{border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border);min-height:35px}
+.ridge-live .main .inbox-grid .detail-inner{padding:22px 23px}
+.ridge-live .main .inbox-grid .notification-detail h2{font:620 19px/1.5 var(--font-sans);letter-spacing:-.22px}
+.ridge-live .main .inbox-grid .unread-filter{border-radius:8px;padding-inline:9px}
+@media (max-width:767px){
+  .ridge-live .main .inbox-grid .notification-detail{min-height:0}
+}
+@media (max-width:767px){
+  .ridge-live .main .inbox-grid .detail-inner{padding:16px 14px}
+}
+@media (max-width:767px){
+  .ridge-live .main .inbox-grid .split-bar{padding-inline:12px;min-height:48px}
+}
+@media (max-width:767px){
+  .ridge-live .main .inbox-grid .list-search{padding:9px 12px}
+}
+@media (max-width:767px){
+  .ridge-live .main .inbox-page .inbox-grid .notification-row{padding:11px;width:calc(100% - 12px);margin-inline:6px}
+}
+@media (max-width:767px){
+  .ridge-live .main .inbox-grid.reading .list{display:none}
+}

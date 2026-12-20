@@ -1,0 +1,101 @@
+/* 旧偏好留在棱镜。配色和布局由 data-theme、data-skin 分别控制。 */
+:root[data-skin=tide] {
+  --bg-app:#f2f6fb;
+  --bg-sidebar:#fafcff;
+  --bg-subtle:#f4f7fb;
+  --text:#142844;
+  --text-muted:#526780;
+  --text-secondary:#445c77;
+  --border:#dfe7f1;
+  --accent:#125bd0;
+  --accent-hover:#0d4cad;
+  --accent-soft:#e6efff;
+  --rz-blue:#216ef6;
+  --rz-teal:#009b89;
+  --disk-tone:#8663d6;
+  --rz-green:#007962;
+  --rz-red:#c13636;
+  --prism-bg:var(--bg-sidebar);
+  --prism-line:var(--border);
+  --prism-ink:var(--text-secondary);
+  --prism-salient:var(--accent);
+  --prism-grad:var(--accent-soft);
+  --prism-spot:transparent;
+  --prism-edge:transparent;
+  --prism-lit:transparent;
+  --prism-shadow:transparent;
+  --prism-slit:none;
+  --ice-blue:var(--accent);
+  --ice-face:var(--bg-hover);
+  --ice-hover:var(--bg-hover);
+  --nav-ink:var(--accent);
+  --nav-active:var(--accent-soft);
+  --nav-hover:var(--bg-hover);
+  --nav-fly-surface:var(--bg-card);
+  --card-border:var(--border);
+  --rz-graph:var(--border);
+  --rz-fg:var(--text-secondary);
+  --el-color-primary:var(--accent);
+  --el-color-primary-light-9:var(--accent-soft);
+  --el-color-primary-dark-2:var(--accent-hover);
+  --el-bg-color:var(--bg-card);
+  --el-bg-color-page:var(--bg-app);
+  --el-bg-color-overlay:var(--bg-card);
+  --el-text-color-primary:var(--text);
+  --el-text-color-regular:var(--text-secondary);
+  --el-border-color:var(--border);
+  --el-fill-color-blank:var(--bg-card);
+  --surface-head:var(--bg-subtle);
+  --shell-radius:14px;
+  --shadow-card:0 2px 5px #263d6205;
+}
+:root[data-skin=tide][data-theme=night] {
+  --bg-app:#0d1117;
+  --bg-sidebar:#10151c;
+  --bg-card:#151b23;
+  --bg:#151b23;
+  --bg-active:#193a3c;
+  --bg-input:#121920;
+  --bg-inset:#293442;
+  --bg-hover:#1e2c36;
+  --bg-subtle:#1b2430;
+  --text:#e7effc;
+  --text-muted:#a6b7ca;
+  --text-secondary:#c0cfdf;
+  --border:#2b3846;
+  --border-strong:#435364;
+  --border-faint:#26313e;
+  --accent:#74e1cf;
+  --accent-hover:#a4f4e5;
+  --accent-soft:#193a3c;
+  --accent-border:#366960;
+  --rz-blue:#6aa8ff;
+  --rz-teal:#4edbc4;
+  --disk-tone:#c39bff;
+  --rz-green:#53dfb7;
+  --rz-red:#ff8485;
+  --rz-orange:#ffc271;
+  --surface-blue:#1c3045;
+}
+:root[data-skin=tide] .ridge-auth .auth-layout .server-art.rz-art,
+:root[data-skin=tide] .summit-banner .rz-art {
+  background-image:url('../assets/ridge/coast.svg?no-inline');
+  background-repeat:no-repeat;
+  background-position:right bottom;
+  background-size:auto 100%;
+}
+:root[data-skin=tide] .ridge-auth .auth-layout .server-art.rz-art {
+  background-size:auto 76%;
+  background-position:90% bottom;
+  mask-image:linear-gradient(0deg,#000 54%,transparent 76%);
+}
+:root[data-skin=tide][data-theme=night] .rz-art {
+  mix-blend-mode:normal;
+  filter:brightness(.49) saturate(.85) hue-rotate(10deg);
+}
+@media(max-width:767px) {
+  :root[data-skin=tide] .ridge-auth .auth-layout .server-art.rz-art {
+    background-size:auto 100%;
+    mask-image:linear-gradient(90deg,transparent,#000 55%);
+  }
+}

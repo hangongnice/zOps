@@ -1,0 +1,126 @@
+/* 团队页面沿用棱镜导航，数据和权限控件保持实色，避免透出底层文字。 */
+#app .ridge-live:is([data-screen="team-overview"],[data-screen="teams"],[data-screen="approvals"],[data-screen="models"],[data-screen="permissions"],[data-screen="users"],[data-screen="terminal-sessions"],[data-screen="punishments"],[data-screen="analytics"],[data-screen="security"]) .sk-card {
+  min-width:0;
+  border:1px solid var(--prism-line);
+  border-radius:15px;
+  box-shadow:0 2px 6px #10295a06,inset 0 1px var(--prism-edge);
+}
+#app .ridge-live :is(.team-overview-page,.team-manage-view) .sk-body{display:flex;flex-direction:column;gap:16px}
+#app .ridge-live .team-manage-view .sk-card-head{min-height:56px;padding:14px 20px;gap:12px}
+#app .ridge-live .team-manage-view .sk-card-title{font-size:16px;font-weight:620}
+#app .ridge-live .team-manage-view .sk-card:not(.team-empty){padding:0}
+#app #app-sidebar .side-top{position:relative;z-index:10;overflow:visible}
+#app #app-sidebar .shell-team{margin:6px 0 8px}
+#app #app-sidebar .shell-team-btn{height:auto;padding:9px;border-radius:13px;gap:8px;border:1px solid var(--prism-line);background:linear-gradient(115deg,var(--bg-card),var(--accent-soft));box-shadow:inset 0 1px var(--prism-edge),0 3px 7px #152a4d08}
+#app #app-sidebar .shell-team-btn:hover,#app #app-sidebar .shell-team-btn[aria-expanded=true]{border-color:var(--accent-border)}
+#app #app-sidebar .st-mark{border-radius:10px;color:var(--accent);background:var(--accent-soft)}
+#app #app-sidebar .st-main b{font-weight:620}
+#app #app-sidebar .st-main small{font-size:12px;color:var(--text-muted)}
+#app #app-sidebar .shell-team-menu{margin:0;z-index:12;box-shadow:0 10px 24px #1023451c,0 2px 8px #0f204214}
+#app .ridge-live .team-manage-view .sk-card-head{margin:0}
+#app .ridge-live .team-manage-view .is-flush{padding:0 20px 18px}
+#app .ridge-live .team-manage-view .role-box{border:0;border-radius:10px;background:var(--bg-subtle);padding:11px 14px}
+#app .ridge-live .team-manage-view .role-box b{color:var(--text)}
+#app .ridge-live .team-manage-view .team-bottom-grid{gap:16px}
+#app .ridge-live .team-manage-view .join-requests:has(span[role=status]){min-height:0}
+#app .ridge-live .models-workspace .free-form .free-field.am-picker{grid-column:1/-1}
+#app .ridge-live .models-workspace .free-form .p-trigger{width:100%}
+#app .ridge-live .models-workspace .free-switch{display:flex;justify-content:space-between}
+#app .ridge-live .models-workspace .top-grid {align-items:start}
+#app .ridge-live :is(.team-overview-page,.team-manage-view,.models-workspace,.perm-page) :is(button,a):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:780px){
+  #app .ridge-live .team-manage-view .team-bottom-grid{grid-template-columns:minmax(0,1fr)}
+  #app .ridge-live .team-manage-view .is-flush{padding:0 9px 12px}
+  #app .ridge-live .team-manage-view .filter-row{margin-left:0}
+  #app .ridge-live .models-workspace .free-form{grid-template-columns:minmax(0,1fr)}
+}
+
+#app .ridge-live :is(.duty-board,.ai-auto-wrap) .sk-card { padding: 0; }
+#app .ridge-live .team-overview-page .duty-metrics button:focus-visible { outline-offset: -3px; }
+
+/* 团队总览与审批中心使用同一级页签。 */
+.team-section-tabs {
+  display: flex; align-items: stretch; gap: clamp(14px,2.2vw,32px);
+  border-bottom: 1px solid var(--border); min-width: 0; flex-shrink: 0;
+}
+.team-section-tabs button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  position: relative; font: 500 14px/1.45 var(--font-sans); color: var(--text-muted);
+  border: 0; background: none; padding: 9px 4px 12px; cursor: pointer; white-space: nowrap;
+}
+.team-section-tabs button:is(:hover,[aria-current],[aria-selected=true]) { color: var(--accent); }
+.team-section-tabs button:is([aria-current],[aria-selected=true]) { font-weight: 650; }
+.team-section-tabs button:is([aria-current],[aria-selected=true])::after {
+  content: ""; position: absolute; bottom: -1px; height: 3px; border-radius: 3px;
+  background: var(--accent); left: 0; right: 0;
+}
+.team-section-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .team-section-tabs { gap: 5px; justify-content: space-between; overflow-x: auto; }
+  .team-section-tabs button { font-size: 13px; padding-inline: 2px; gap: 3px; }
+  .team-section-tabs button:is([aria-current],[aria-selected=true])::after { bottom: 0; }
+}
+
+.duty-board .duty-section { padding: 0; min-width: 0; overflow: hidden; }
+.duty-board .duty-heading, .duty-board .duty-heading h2, .duty-board .duty-link, .duty-board .duty-empty {
+  display: flex; align-items: center; gap: 9px;
+}
+.duty-board .duty-heading { justify-content: space-between; flex-wrap: wrap; padding: 14px 20px; min-height: 58px; }
+.duty-board .duty-heading h2 { margin: 0; font-size: 16px; font-weight: 620; color: var(--text); }
+.duty-board .duty-heading h2 span { font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.duty-board button.duty-link {
+  font: 500 13px/1.5 var(--font-sans); background: transparent; color: var(--accent);
+  cursor: pointer; padding: 5px 0; border: 0; gap: 3px; white-space: nowrap;
+}
+.duty-board .duty-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.duty-board .duty-labels { padding: 8px 20px; background: var(--bg-subtle); color: var(--text-muted); font-size: 13px; }
+.duty-board .duty-row { min-height: 62px; padding: 12px 20px; color: var(--text-muted); font-size: 13px; }
+.duty-board .duty-row + .duty-row { border-top: 1px solid var(--border-faint); }
+.duty-board .duty-row:hover { background: var(--bg-hover); }
+.duty-board .duty-row b { font-size: 14px; color: var(--text); font-weight: 570; }
+.duty-board .duty-empty { min-height: 88px; padding: 8px 20px 22px; margin: 0; justify-content: center; font-size: 14px; color: var(--text-muted); }
+.duty-board .duty-empty .rz-i { color: var(--success); }
+@media (max-width: 700px) {
+  .duty-board .duty-row, .duty-board .duty-heading { padding-inline: 14px; }
+  .duty-board button.duty-link { min-height: 40px; }
+}
+
+/* 统计卡由工作台统一加载，避免进入日志审计后其他页面才切换样式。 */
+.ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip,.platform-board .platform-key-figures>.stat){min-width:0;display:flex;align-items:flex-start;justify-content:center;flex-direction:column;gap:5px;border-radius:14px;border:1px solid var(--border);background:var(--bg-card);padding:16px 20px;box-shadow:var(--rz-shadow);text-align:left}
+.ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip,.platform-board .platform-key-figures>.stat) :is(strong,.metric-value,.n):not(.is-sm){font:600 25px/1.35 var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:-.55px;overflow-wrap:anywhere}
+.ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip) :is(small,.metric-label){font-size:12.5px;color:var(--text-muted);line-height:1.6}
+@media (max-width:1130px){
+  .ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip,.platform-board .platform-key-figures>.stat){padding:14px}
+}
+@media (max-width:767px){
+  .ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip,.platform-board .platform-key-figures>.stat){padding:13px}
+}
+@media (max-width:767px){
+  .ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.audit-page .metric-chip,.platform-board .platform-key-figures>.stat) :is(strong,.metric-value,.n):not(.is-sm){font-size:21px}
+}
+
+.responsive-records {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.responsive-records th, .responsive-records td {
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.responsive-records thead th {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-weight: 550;
+}
+.responsive-records tbody tr:hover { background: var(--bg-hover); }
+@container record-list (max-width: 960px) {
+  .responsive-records, .responsive-records tbody { display: block; }
+  .responsive-records thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .responsive-records tbody :is(td,th) { padding: 0; border: 0; min-width: 0; }
+}

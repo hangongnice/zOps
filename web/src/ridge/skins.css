@@ -1,0 +1,36 @@
+/* 潮汐只覆盖工作台样式，复用棱镜的组件和操作。 */
+:root[data-skin=tide] #app .main::after,
+:root[data-skin=tide] #app #app-sidebar::before,
+:root[data-skin=tide] #app #app-sidebar::after,
+:root[data-skin=tide] #app #app-sidebar :is(.selection-bed,.side-foot .nav-item.on)::before { display:none; }
+:root[data-skin=tide] #app .main > .workspace-toolbar { background:var(--bg-card); }
+:root[data-skin=tide] #app .main :is(.rz-card,.audit-records,.rz-rail>section,.rz-chat-pane,.summit-banner) {
+  border-radius:var(--shell-radius);
+  box-shadow:var(--shadow-card);
+  border-color:var(--border);
+}
+:root[data-skin=tide] #zops-flyout.module-fly {
+  background:var(--bg-card);
+  border-color:var(--border);
+  box-shadow:var(--shadow-lift);
+  backdrop-filter:none;
+}
+:root[data-skin=tide] .headline-values .online b { color:var(--rz-green); }
+:root[data-skin=tide] .summit-home .rz-trend .rz-leg button i { width:12px; height:3px; border-radius:3px; }
+:root[data-skin=tide] .rz-fleet .rz-hrow.record .rz-bar.hot .metric-number { color:var(--rz-orange); }
+:root[data-skin=tide] .summit-banner { background:linear-gradient(110deg,var(--bg-card),var(--bg-app) 45%,var(--surface-blue)); }
+:root[data-skin=tide] .summit-banner .rz-art { width:min(56%,535px); mask-image:linear-gradient(90deg,transparent 4%,black 52%); }
+:root[data-skin=tide] .summit-banner .rz-art::before { display:none; }
+@container summary (max-width:760px) {
+  :root[data-skin=tide] .summit-banner .rz-art {
+    width:57%; height:88px; mask-image:linear-gradient(90deg,transparent,black 55%),linear-gradient(0deg,transparent,black 42%); mask-composite:intersect;
+  }
+}
+@media(min-width:961px) {
+  :root[data-skin=tide] .main .rz-fleet .rz-hrow.record { min-height:56px; }
+  :root[data-skin=tide] .host-workspace .rz-stats button { padding-block:12px; }
+  :root[data-skin=tide] .host-workspace .rz-stats strong { font-size:23px; }
+}
+@media(max-width:767px) {
+  :root[data-skin=tide] .summit-home .rz-alerts { order:-1; }
+}

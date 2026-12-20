@@ -1,0 +1,152 @@
+/* 两个入口共用的字体、山景、动效偏好与账号页样式。 */
+#startup{display:grid;place-content:center;justify-items:center;min-height:100dvh;padding:20px;box-sizing:border-box;color:var(--text);text-align:center}
+#startup strong{font-size:21px}
+#startup p{margin:10px 0 18px;font-size:14px;line-height:1.6;color:var(--text-muted)}
+#startup button{padding:9px 18px;cursor:pointer;font:inherit;color:var(--nav-ink);background:var(--nav-active);border:1px solid var(--accent-border);border-radius:9px}
+.login-page {
+  --login-input-border: var(--text-faint);
+  --slate-800: var(--text);
+}
+.login-page:is(.page-enter-active, .page-leave-active) { transition: none; }
+.login-page:is(.page-enter-from, .page-leave-to) { opacity: 1; transform: none; }
+
+@font-face{font-family:Ridge;src:url(../assets/ridge/geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:RidgeMono;src:url(../assets/ridge/geistmono.woff2) format('woff2');font-weight:100 900;font-display:swap}
+body,.ridge-live,.ridge-auth{font-family:var(--font-sans);font-variant-numeric:tabular-nums}
+.rz-art{position:absolute;inset:0 0 0 auto;width:54%;pointer-events:none;background:url(../assets/ridge/ridge.webp) 80% 12% / cover no-repeat;mask-image:linear-gradient(90deg,transparent,black 36%);z-index:-1}
+[data-theme=night] .rz-art{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) saturate(1.2);opacity:.78}
+.ridge-live *,.ridge-auth *,.rz-box *,.rz-box{box-sizing:border-box}
+.ridge-auth.login-page{background:var(--bg-app);padding:22px}
+.ridge-auth .auth-layout{background:var(--bg-card);border:1px solid var(--border);box-shadow:0 16px 48px #18356912;border-radius:22px;min-height:500px;width:min(970px,100%);grid-template-columns:1.05fr 1fr}
+.ridge-auth .auth-aside{background:var(--accent-soft);padding:50px 38px}
+.ridge-auth .auth-brand .brand-name{font-size:24px;font-weight:700;color:var(--accent)}
+.ridge-auth .intro{margin-top:20px}
+.ridge-auth .intro-title{font-size:18px;letter-spacing:0}
+.ridge-auth .intro-detail,.ridge-auth .platform-name,.ridge-auth .server-art picture{display:none}
+.ridge-auth .auth-aside .server-art.rz-art{position:absolute;inset:auto 0 0;height:78%;width:100%;min-height:0;margin:0;background-size:cover;background-position:79% center;mask-image:linear-gradient(0deg,black 50%,transparent)}
+.ridge-auth .auth-panel{padding:40px 44px}
+.ridge-auth .auth-form :is(input:not([type=checkbox]),.ipt){border-radius:9px;border-color:var(--border-strong)}
+.ridge-auth .auth-form :is(.submit,.login-submit){min-height:40px;border-radius:9px;background:var(--accent);color:var(--bg-card)}
+.ridge-auth .auth-form .setup-proof-card{border:1px solid var(--accent-border);background:var(--accent-soft);border-radius:11px}
+@media (max-height:820px) {
+.ridge-auth.login-page .auth-panel{padding:25px 36px}
+}
+@media (max-width:767px) {
+.ridge-auth.login-page{padding:10px}
+.ridge-auth.login-page .auth-layout{grid-template-columns:minmax(0,1fr);min-height:0}
+.ridge-auth.login-page .auth-aside{padding:22px 25px;min-height:122px}
+.ridge-auth.login-page .auth-aside .server-art.rz-art{width:56%;height:100%;mask-image:linear-gradient(90deg,transparent,black 40%)}
+.ridge-auth .intro{margin-top:10px}
+.ridge-auth.login-page .intro-title{font-size:14px}
+.ridge-auth.login-page .auth-panel{padding:24px 20px}
+}
+.ridge-auth .auth-form:has(#reg-setup-token) .switch-btn{border:0;background:transparent;height:26px;margin-top:9px;color:var(--accent)}
+.ridge-auth .auth-form:has(#reg-setup-token) .reg-header{margin-bottom:12px}
+.ridge-auth .auth-form:has(#reg-setup-token) .setup-proof-card{padding:10px 13px}
+.ridge-auth .auth-form:has(#reg-setup-token) .setup-proof-badge{display:none}
+@media (min-width:768px) {
+.ridge-auth.login-page:has(#reg-setup-token){padding-block:12px}
+.ridge-auth .auth-form:has(#reg-setup-token) .field{margin-top:11px}
+.ridge-auth .auth-form:has(#reg-setup-token) .field label{margin-bottom:4px}
+.ridge-auth .auth-form:has(#reg-setup-token) .ipt{height:38px}
+.ridge-auth .auth-form:has(#reg-setup-token) .submit{margin-top:14px}
+.ridge-auth .auth-panel:has(#reg-setup-token){padding-block:22px}
+}
+@media (max-height:760px) and (min-width:768px) {
+.ridge-auth .auth-form:has(#reg-setup-token) .field{margin-top:8px}
+.ridge-auth .auth-form:has(#reg-setup-token) .ipt{height:36px}
+.ridge-auth .auth-panel:has(#reg-setup-token){padding-block:16px}
+}
+
+.ridge-live .main .rz-hero,.ridge-auth .auth-layout,.ridge-live .nf-page .nf-card{isolation:isolate;overflow:hidden}
+.ridge-auth .auth-layout .auth-form .input-wrap:focus-within .input-icon,.ridge-auth .auth-layout .auth-form .visibility:hover{color:var(--accent)}
+.ridge-auth .auth-panel .auth-form :is(input,.ipt):focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:none}
+.ridge-auth .auth-panel :is(.login-submit,.submit,.edition-link,.code-btn,.switch-btn){transition:box-shadow .16s,background-color .17s,border-color .17s,transform .16s var(--ui-ease)}
+.ridge-auth .auth-panel :is(.login-submit,.submit):enabled:hover{background-color:var(--accent-hover);box-shadow:0 4px 10px color-mix(in srgb,var(--accent) 16%,transparent)}
+.ridge-auth .auth-panel .edition-option{border-radius:10px;padding:10px 14px}
+.ridge-auth .auth-panel .edition-option.current{box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft);border-color:transparent}
+.ridge-auth .auth-panel .edition-option .edition-dot{background:var(--accent)}
+.ridge-auth .auth-panel :is(.login-submit,.submit):enabled:active{transform:translateY(1px)}
+.ridge-auth .auth-panel :is(.error,.error-msg,.setup-proof-card){border-radius:10px}
+.ridge-auth .auth-panel .field label{font-size:13px;font-weight:550}
+.ridge-auth .auth-panel .card-title,.ridge-auth .auth-panel h1{letter-spacing:-.45px;font-weight:650}
+@media (max-width:767px) {
+.ridge-auth.login-page .auth-layout .server-art.rz-art{inset:0 0 0 auto;width:54%;height:100%;background-position:83% center;mask-image:linear-gradient(90deg,transparent,black 55%)}
+.ridge-auth.login-page .auth-layout .auth-aside{isolation:isolate}
+.ridge-auth .auth-brand{max-width:75%;gap:7px}
+.ridge-auth .auth-brand .brand-name{font-size:22px}
+}
+
+.ridge-live .main :is(.sk-page,.rz-grid,.rz-head) :is(.sk-btn.sk-btn-primary,.rz-btn.primary,.el-button--primary):not(:disabled,.is-link,.is-plain,.is-text,.is-disabled),
+body :is(.el-message-box,.el-dialog,.el-drawer) .el-button--primary:not(:disabled,.is-link,.is-plain,.is-text,.is-disabled),
+.ridge-auth :is(.submit,.login-submit):not(:disabled){
+  background-color:var(--accent);border-color:var(--accent);
+  color:var(--bg-card);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 2px 4px rgba(23,80,190,.12)
+}
+.ridge-auth .swipe-confirm{margin:10px 0 0}
+
+.ridge-live :is(button,a):focus-visible,.module-fly button:focus-visible,.ridge-auth :is(button,a):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media screen {
+body :is(.ridge-live,.ridge-auth,.el-overlay) :is(.sk-btn,.rz-btn,.login-submit,.submit,.el-button:not(.is-link),.send-btn,.rz-ib):active:not(:disabled,.is-disabled){transform:scale(.975)}
+}
+.ridge-auth.login-page{background:radial-gradient(ellipse at 22% 15%,var(--surface-blue),transparent 58%),var(--bg-app);padding:clamp(14px,3vw,42px)}
+.ridge-auth .auth-layout{width:min(1020px,100%);min-height:536px;grid-template-columns:1.08fr 1fr;box-shadow:0 1px 6px #173d8006,0 24px 80px #17346212;border-radius:25px;isolation:isolate}
+.ridge-auth .auth-layout .auth-aside{background:linear-gradient(155deg,var(--bg-card),var(--surface-blue));padding:43px 40px}
+.ridge-auth .auth-layout .auth-brand{gap:10px}
+.ridge-auth .auth-layout .auth-brand .brand-name{font-size:24px;font-weight:700;letter-spacing:.04em;color:var(--accent)}
+.ridge-auth .auth-layout .intro-title{font-size:25px;line-height:1.4;letter-spacing:-.02em;color:var(--text)}
+.ridge-auth .auth-layout .intro-title strong{font-weight:630}
+.ridge-auth .auth-layout .intro{margin-top:32px}
+.ridge-auth .auth-layout .intro-detail{display:block;color:var(--text-muted);line-height:1.65;font-size:13.5px;margin-top:8px}
+.ridge-auth .auth-layout .server-art.rz-art{height:72%;mask-image:linear-gradient(0deg,#000 48%,transparent)}
+.ridge-auth .auth-form :is(.login-submit,.submit){height:44px;border-radius:11px;font-weight:600}
+.ridge-auth .auth-form :is(.input-wrap input,.field .ipt){min-height:41px;border-radius:10px}
+.ridge-auth .auth-form :is(.input-wrap input,.field .ipt):focus{border-color:var(--accent);box-shadow:var(--focus-ring)}
+.ridge-auth .auth-form .edition-option{border-radius:10px}
+@media (max-width:900px) {
+.ridge-auth .auth-layout .auth-aside{padding:28px 22px}
+.ridge-auth .auth-layout .intro-title{font-size:21px}
+.ridge-auth .auth-layout .intro-detail{max-width:20em}
+.ridge-auth .auth-layout .auth-panel{padding-inline:25px}
+}
+@media (max-width:760px) {
+.ridge-auth.login-page .auth-layout{border-radius:19px}
+.ridge-auth.login-page .auth-layout .auth-aside{padding:21px}
+.ridge-auth .auth-layout .intro{margin-top:9px}
+.ridge-auth .auth-layout .intro-title{font-size:15px}
+.ridge-auth .auth-layout .intro-detail{display:none}
+.ridge-auth .auth-layout .auth-brand .brand-name{font-size:21px}
+}
+
+:root[data-motion=comfort] {
+  --ui-ease:cubic-bezier(.2,.82,.22,1);
+  --lift-ease:cubic-bezier(.19,.84,.25,1.03);
+  --ease-return:cubic-bezier(.22,1.1,.34,1);
+  --ease-away:cubic-bezier(.45,0,.72,.48);
+  --dur-fast:160ms;
+  --motion-settle:var(--ui-ease);
+  --motion-spring:var(--ease-return);
+}
+:root[data-motion=reduced] *, :root[data-motion=reduced] *::before,:root[data-motion=reduced] *::after{
+ animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;
+ transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important
+}
+[data-motion=comfort] .ridge-live :is(.rz-ib,.open-detail,.headline-values button,.fly-pin,.p-tab,.sk-btn,.rz-btn,.el-button:not(.is-link),.send-btn),
+[data-motion=comfort] .module-fly :is(.fly-pin,.fly-option),
+[data-motion=comfort] .ridge-auth :is(.login-submit,.submit,.edition-link),
+[data-motion=comfort] .motion-options button{
+ transition:scale 310ms var(--ease-return),background-color .15s,color .15s,border-color .16s,box-shadow .2s
+}
+[data-motion=comfort] .ridge-live :is(.rz-ib,.open-detail,.headline-values button,.p-tab,.sk-btn,.rz-btn,.el-button:not(.is-link),.send-btn):active:not(:disabled,.is-disabled),
+[data-motion=comfort] .module-fly :is(.fly-pin,.fly-option):active,
+[data-motion=comfort] .ridge-auth :is(.login-submit,.submit,.edition-link):active,
+[data-motion=comfort] .motion-options button:active{
+ scale:.97;transform:none;transition-duration:75ms
+}
+
+/* 登录背景按实际显示尺寸选择，保留宽屏总览的原图。 */
+.ridge-auth .auth-panel button.edition-link:not(.current):not(:hover){background:var(--bg-card);color:var(--text);cursor:pointer}
+.ridge-auth .auth-layout .server-art.rz-art{background-image:url(../assets/ridge/ridge-1200.webp)}
+@media(max-width:767px) and (max-resolution:2dppx){
+  .ridge-auth .auth-layout .server-art.rz-art{background-image:url(../assets/ridge/ridge-640.webp)}
+}

@@ -1,0 +1,106 @@
+.ridge-live .monitor-wall,.monitor-wall.expanded,.monitor-wall:fullscreen{
+ --muted:var(--text-muted);--rule:var(--border);--cyan:var(--accent);background:var(--bg-app);color:var(--text);color-scheme:inherit;gap:0;font-family:var(--font-sans);min-width:0
+}
+.ridge-live .main>.monitor-wall{padding:19px var(--rz-pad) 10px}
+.ridge-live .main .monitor-wall :is(.wall-head,.wall-foot){color:var(--text);background:transparent;border:0;padding:0 0 15px;gap:12px 18px}
+.ridge-live .main .monitor-wall .wall-brand{gap:12px}
+.ridge-live .main .monitor-wall .wall-brand h1{font:640 23px/1.35 var(--font-sans);letter-spacing:-.45px;color:var(--text)}
+.ridge-live .main .monitor-wall .fleet-counts{padding-left:15px;gap:12px}
+.ridge-live .main .monitor-wall .fleet-counts span{font-size:13px}
+.ridge-live .main .monitor-wall :is(.fleet-counts b,.wall-foot b,.tile-foot b,.reading strong){color:var(--text);font-family:var(--font-sans)}
+.ridge-live .main .monitor-wall :is(select,button){min-height:34px;border-radius:8px;background-color:var(--bg-card);color:var(--rz-fg);border:1px solid var(--border-strong);font-size:13px}
+.ridge-live .main .monitor-wall :is(button,select):hover{background-color:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.ridge-live .main .monitor-wall .tile-field{gap:15px;padding:0 1px 1px}
+.ridge-live .main .monitor-wall .wall-tile{background:var(--bg-card);border:1px solid var(--border);border-radius:15px;box-shadow:var(--rz-shadow)}
+.ridge-live .main .monitor-wall .wall-tile:hover{border-color:var(--accent-border)}
+.ridge-live .main .monitor-wall .reading{border-radius:10px;background:var(--bg-subtle);padding:8px 11px}
+.ridge-live .main .monitor-wall[data-size="4"] .readings{gap:11px}
+.ridge-live .main .monitor-wall .reading strong{font-weight:600;letter-spacing:-.55px}
+.ridge-live .main .monitor-wall :is(.dot.online,.mem .track>i){background:var(--rz-teal)}
+.ridge-live .main .monitor-wall :is(.host-status.online){color:var(--rz-green)}
+.ridge-live .main .monitor-wall .host-status.offline{color:var(--rz-red)}
+.ridge-live .main .monitor-wall .dot.offline{background:var(--rz-red)}
+.ridge-live .main .monitor-wall .host-status{border-radius:7px;padding:3px 7px;background:var(--bg-subtle);font-size:12px}
+.ridge-live .main .monitor-wall .wall-alert-count{color:var(--rz-red);border:none;background:var(--ui-danger);border-radius:7px;padding:3px 7px}
+.ridge-live .main .monitor-wall :is(.cpu-trend,.db-trend) figcaption{color:var(--text-muted)}
+.ridge-live .main .monitor-wall :is(.trend-plot,.db-plot){color:var(--rz-blue);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--border) calc(25% - 1px) 25%);border-color:var(--border)}
+.ridge-live .main .monitor-wall :is(.trend-plot,.db-plot) span{background:var(--bg-card);color:var(--text-muted)}
+.ridge-live .main .monitor-wall .track,.ridge-live .main .monitor-wall .wall-usage{background:var(--border);height:4px}
+.ridge-live .main .monitor-wall .wall-usage i{background:var(--rz-teal)}
+.ridge-live .main .monitor-wall .wall-usage i.warning{background:var(--rz-orange)}
+.ridge-live .main .monitor-wall .wall-foot{align-items:center;padding:10px 0 1px;color:var(--text-muted)}
+.ridge-live .main .monitor-wall .wall-state{background:var(--bg-card);border:1px solid var(--border);border-radius:15px;margin-top:8px}
+.ridge-live .main .monitor-wall .wall-state svg{color:var(--accent);margin-bottom:6px}
+.ridge-live .main .monitor-wall .db-issues{background:var(--ui-warn);color:var(--rz-orange);padding:12px 16px;margin:0 0 7px;border-radius:11px}
+.ridge-live .main .monitor-page .monitor-wall .wall-tile,.ridge-live .main .monitor-wall:is([data-size="16"],[data-size="25"]) .wall-tile{padding:11px;border-radius:12px;gap:8px}
+.ridge-live .main .monitor-page .monitor-wall .reading,.ridge-live .main .monitor-wall:is([data-size="16"],[data-size="25"]) .reading{background:transparent;padding:0}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .wall-head{gap:10px}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .wall-brand h1{font-size:19px}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .fleet-counts{padding-left:0;border:0}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .tile-field{gap:9px}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .readings{gap:7px}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .reading{padding:7px}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .host-status{background:none;padding:0}
+}
+@media (max-width:900px){
+  .ridge-live .main .monitor-wall .wall-tiles .wall-tile{padding:12px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .view-mark{width:34px;height:34px;border-radius:9px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .wall-brand{gap:8px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .wall-brand h1{font-size:17px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .wall-tools{gap:5px;margin-left:0;flex-wrap:wrap}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall :is(select,button){font-size:12px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .fleet-counts{gap:8px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .fleet-counts span{font-size:12px}
+}
+@media (max-width:767px){
+  .ridge-live .main .monitor-wall .wall-foot{font-size:11px;gap:7px}
+}
+@media (max-width:460px){
+  .ridge-live .main .monitor-wall .wall-brand h1{font-size:16px}
+}
+@media (max-width:460px){
+  .ridge-live .main .monitor-wall .wall-head{gap:9px 6px}
+}
+@media (max-width:460px){
+  .ridge-live .main .monitor-wall .wall-brand .view-mark{display:none}
+}
+@media (max-width:460px){
+  .ridge-live .main .monitor-wall .wall-tools{margin-left:auto}
+}
+.ridge-live .monitor-wall .wall-tile:has(.wall-alert-count,.host-status.offline){border-color:color-mix(in srgb,var(--rz-red) 27%,var(--border))}
+.ridge-live .main .monitor-wall .wall-state > p{max-width:85%;text-align:center}
+.ridge-live .main .monitor-wall .wall-tile{border-color:var(--border);box-shadow:var(--rz-shadow)}
+.ridge-live .main .monitor-wall .wall-tile:has(.wall-alert-count){border-color:color-mix(in srgb,var(--rz-red) 23%,var(--border))}
+.ridge-live .main .monitor-wall .wall-tile .readings{gap:9px}
+.ridge-live .main .monitor-wall .wall-tile .reading{background:var(--bg-subtle);border-radius:11px}
+.ridge-live .main .monitor-wall .wall-tile .reading .track{height:5px}
+.ridge-live .main .monitor-wall .wall-tile .reading strong{font-family:var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:-.03em;font-weight:620}
+.ridge-live .main .monitor-wall .wall-tile .trend-plot{border-color:var(--border-faint);background:linear-gradient(var(--border-faint) 1px,transparent 1px) 0 0/100% 25%;color:var(--chart-ink)}
+.ridge-live .main .monitor-wall .wall-tile .trend-plot:not(:has(svg)){background:none}

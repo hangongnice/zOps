@@ -1,0 +1,14 @@
+.modern-layout .schedule-page > .schedule-toolbar {
+  margin-bottom: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  box-shadow: 0 0 4px rgb(0 94 235 / 0.06);
+}
+.modern-layout .schedule-page > .form-card,
+.modern-layout .schedule-page > .list-card { margin-bottom: 7px; }
+.ridge-live .main .schedule-page .schedule-quick-strip{background:var(--bg-subtle);padding:12px 18px;gap:12px}
+.ridge-live .main .schedule-page .qs-chip{border-radius:8px;padding:6px 11px;border-color:var(--border);font-size:12.5px;background:var(--bg-card)}
+.ridge-live .main .schedule-page .qs-chip:hover{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.ridge-live .main .schedule-page .schedule-filter-seg{padding:7px 12px;font:500 13px var(--font-sans);border-radius:9px}

@@ -1,0 +1,39 @@
+.ridge-live .main :is(.resource-title-line h1,.sk-title,.sk-head h1,.rz-section-title,.diagnose-topbar .page-name,.sk-page>.sk-body>header h1,.term-topbar h1){font:650 24px/1.4 var(--font-sans);color:var(--text);letter-spacing:-.5px;margin:0;padding:0}
+.ridge-live .main .term-page{display:flex;flex-direction:column;overflow:hidden}
+.ridge-live .main .term-pagetabs{margin-right:auto;border:0;gap:8px}
+.ridge-live .main .term-pagetabs .ptab{height:33px;padding:0 12px;align-self:center;font-size:13px}
+.ridge-live .main .term-pagetabs .ptab:is(.on,:hover){background:var(--accent-soft);border-radius:9px;box-shadow:none}
+.rz-commands>button:not(:disabled){cursor:pointer}
+.rz-commands code{font:12px var(--font-mono);padding:3px 7px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:56%;border-radius:5px}
+.rz-commands button:disabled{opacity:.7;cursor:not-allowed}
+@media (max-width:767px){
+  .ridge-live .main .term-pagetabs{gap:3px}
+}
+@media (max-width:767px){
+  .ridge-live .main .term-pagetabs .ptab{font-size:12px;padding:0 8px}
+}
+.ridge-live .main .term-page .term-topbar{gap:18px;border:0;background:none;box-shadow:none;padding:0;min-height:44px}
+.ridge-live .main .term-page .term-topbar .term-pagetabs{padding:4px;gap:4px;min-height:0;border:0;border-radius:11px;background:var(--bg-card);box-shadow:0 0 0 1px var(--border);margin-inline-end:auto}
+.ridge-live .main .term-topbar .term-pagetabs .ptab{height:31px;min-height:0;color:var(--text-muted);font-size:13px;line-height:1.45;padding:5px 14px}
+.ridge-live .main .term-topbar .term-pagetabs .ptab.on{color:var(--accent);background:var(--accent-soft);box-shadow:none;border-radius:8px}
+.ridge-live .term-topbar .term-summary{gap:9px}
+.ridge-live .term-page .sum-chip{border-radius:8px;background:var(--bg-card);color:var(--text-muted);font-size:13px}
+.ridge-live .term-page .sum-chip b{font-family:var(--font-sans);font-weight:600}
+.ridge-live .main .term-page .rz-rail .rz-commands>button{border-radius:0;min-height:45px;padding-inline:2px}
+.ridge-live .term-page .rz-commands code{border-radius:6px}
+@media (max-width:767px){
+  .ridge-live .main .term-page .term-topbar{gap:6px}
+}
+@media (max-width:767px){
+  .ridge-live .main .term-topbar .term-pagetabs .ptab{padding:0 9px;min-height:30px}
+}
+@media (max-width:460px){
+  .ridge-live .main .term-page .term-topbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+}
+@media (max-width:460px){
+  .ridge-live .main .term-topbar .term-pagetabs{margin:0;justify-content:space-between;width:100%}
+}
+@media (max-width:460px){
+  .ridge-live .main .term-topbar .term-pagetabs .ptab{flex:1}
+}
+.ridge-live .main :is(.sk-page,.term-page) :is(.sk-table,.p-table,.el-table){font-size:13.5px}

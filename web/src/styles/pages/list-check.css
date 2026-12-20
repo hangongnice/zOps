@@ -1,0 +1,10 @@
+.sk-page input[type="checkbox"].list-check {
+  appearance:none;width:15px;height:15px;margin:0;border:1px solid var(--border-strong);background:var(--bg-card);
+  border-radius:4px;cursor:pointer;vertical-align:middle;display:inline-grid;place-items:center;
+}
+.sk-page input[type="checkbox"].list-check:is(:checked,:indeterminate) { border-color:var(--accent);background:var(--accent) }
+.sk-page input[type="checkbox"].list-check:checked::before { content:'';width:5px;height:9px;border:solid var(--brand-on,#fff);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg) }
+.sk-page input[type="checkbox"].list-check:indeterminate::before { content:'';width:8px;height:2px;background:var(--brand-on,#fff) }
+.sk-page input[type="checkbox"].list-check:disabled { opacity:.5;cursor:default }
+.sk-page input[type="checkbox"].list-check:focus-visible { outline:2px solid var(--accent);outline-offset:3px }
+@media (forced-colors:active) { .sk-page input[type="checkbox"].list-check { appearance:auto } }

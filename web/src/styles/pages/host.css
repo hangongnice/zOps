@@ -1,0 +1,8 @@
+.ridge-live .main :is(.host-workspace,.wc-directory,.host-group-page) :is(.asset-workspace,.group-grid,.wc-scroll){gap:var(--rz-gap)}
+.ridge-live .main .host-workspace :is(.inventory-list,.asset-paper){border-radius:16px;border-color:var(--border)}
+@media(max-width:760px){
+  .ridge-live .main .host-workspace .resource-head-row .resource-actions{
+   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%
+ }
+  .ridge-live .main .host-workspace .resource-head-row .resource-actions>.sk-btn{width:100%;padding-inline:5px;min-height:40px}
+}

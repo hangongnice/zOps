@@ -1,0 +1,7 @@
+USE aiops;
+
+CREATE TABLE IF NOT EXISTS user_avatar (
+    user_id BIGINT NOT NULL PRIMARY KEY,
+    image_png MEDIUMBLOB NOT NULL,
+    CONSTRAINT fk_avatar_user FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

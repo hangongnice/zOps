@@ -1,0 +1,12 @@
+.ridge-live .audit-page .audit-body{gap:14px}
+.ridge-live .main .audit-page .filters{padding:14px 18px;background:var(--bg-card);gap:10px;flex-wrap:wrap}
+.ridge-live .main .audit-page :is(.ctrl-input,.ctrl-select){border-radius:9px;min-height:35px}
+.ridge-live .main .audit-page .events .detail-btn{padding-inline:8px;white-space:nowrap;min-width:57px;background:transparent;color:var(--accent);border:0;border-radius:8px}
+.ridge-live .main .audit-page .events .detail-btn:hover{background:var(--accent-soft)}
+.ridge-live .main .audit-page .events td.evidence{padding-inline:8px}
+.ridge-live .main .audit-page .records-head,.ridge-live .main .audit-page .records-head .head-title{gap:10px;flex-wrap:wrap}
+.ridge-live .main .audit-page .records-head h2{padding-left:0;font-size:16px}
+.ridge-live .main .audit-page .records-head h2::before{display:none}
+@media (max-width:900px){
+  .ridge-live .main .audit-page .events td.evidence{padding-inline:4px}
+}

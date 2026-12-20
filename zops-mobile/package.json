@@ -1,0 +1,35 @@
+{
+  "name": "zops-mobile",
+  "private": true,
+  "version": "2.7.2",
+  "releaseNotes": "恢复棱镜为默认皮肤，保留潮汐和各自的明暗偏好。值班页底部可展开资源趋势与主机排名。",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "test:ui": "node tests/ui.mjs",
+    "test:android": "node tests/android.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "apk:update": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-apk.ps1 -Update",
+    "apk:debug": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-apk.ps1"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/keyboard": "7.0.6",
+    "@capacitor/status-bar": "7.0.6",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "vue": "3.5.44",
+    "vue-router": "5.4.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11",
+    "@vitejs/plugin-vue": "6.0.10",
+    "playwright-core": "1.59.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.4",
+    "vue-tsc": "3.3.13"
+  }
+}

@@ -1,0 +1,120 @@
+/* Route specific layouts. */
+
+/* The dashboard, account and start screens share the panorama. Work views use a compact title row. */
+.ridge-live .rz-title:has(button:disabled) .rz-i:first-child{opacity:.85}
+.ridge-live .rz-title .rz-ib:disabled .rz-i{animation:rz-turn 1.2s linear infinite}
+@keyframes rz-turn{to{transform:rotate(360deg)}}
+.ridge-live .rz-trend .rz-seg,.ridge-live .rz-seg{box-shadow:inset 0 0 0 1px var(--border);padding:3px}
+.ridge-live .main .rz-head>.rz-warning{display:flex;align-items:center;justify-content:flex-start;padding:12px 16px;gap:8px;font-size:13px}
+.ridge-live .main .rz-resources button:hover{color:var(--accent);background:var(--bg-hover)}
+.ridge-live .main .rz-resources button .rz-i:first-child{color:var(--text-muted)}
+.ridge-live .main .rz-resources button:hover .rz-i:first-child{color:var(--accent)}
+.ridge-live .main .nf-page .nf-card{position:relative;text-align:left;max-width:860px!important;width:100%;padding:clamp(24px,4.2vw,58px);margin:auto;display:flex;align-items:flex-start;flex-direction:column;gap:9px}
+.ridge-live .nf-page .nf-code{margin:0;font:620 45px/1.15 var(--font-sans);color:var(--accent);letter-spacing:-1.5px}
+.ridge-live .nf-page .nf-card .sk-desc{max-width:51%;margin:4px 0}
+.ridge-live .nf-card .rz-art{width:58%;background-position:80% 30%}
+.ridge-live .nf-page .nf-actions{justify-content:flex-start;margin-top:9px}
+/* Expert and application directories: distinct filter rail, real per-item status and actions. */
+/* Knowledge, version history, model configuration and settings. */
+.ridge-live .main .versions-page .protection-head{gap:12px}
+.ridge-live .main .versions-page :is(.empty,.empty-box,.version-list,.protection-card){border-radius:13px}
+.ridge-live .main .model-workspace :is(.active-connection,.frame,.connection-column,.voice-card,.config-block),.ridge-live .main .settings-workspace :is(.profile-card,.account-card,.sk-card,.theme-choice,.settings-card){border-radius:15px;box-shadow:var(--rz-shadow);border-color:var(--border)}
+.ridge-live .main .model-workspace .connection-columns,.ridge-live .main .settings-workspace .settings-two-col{gap:var(--rz-gap)}
+
+/* Host, database and embedded monitoring surfaces use the active palette. */
+/* Hosts, data, services, runtime and deployment. */
+.ridge-live .main .host-workspace :is(.machine-row,.fact-tile,.host-empty,.asset-section,.test-result),.ridge-live .main .host-group-page .empty-card{border-radius:13px}
+.ridge-live .main .host-group-page .group-card{padding:19px;box-shadow:var(--rz-shadow)}
+.ridge-live .main .host-group-page .group-head{gap:11px}
+.ridge-live .main .host-group-page .group-ops{padding-top:12px;border-top:1px solid var(--border)}
+.ridge-live .main :is(.container-page,.virtual-machine-page) :is(.ct-filter-pill,.ct-linked-chip,.vm-env-status,.vm-quota-pill){border-radius:8px;background:var(--bg-card);border-color:var(--border)}
+.ridge-live .main :is(.ct-list,.ct-scope-row,.ct-tab-content,.vm-hero,.vm-quota-bar,.k-stack,.k-stack .k-form,.k-stack .k-wrap,.kube-page .k-info,.db-status-card,.query-workbench,.ws-sites-panel,.ws-site-card,.db-meta-chip,.ws-type-pill,.ws-ssl-pill,.runtime-status){border-color:var(--border);box-shadow:none}
+.ridge-live .main :is(.ct-list,.vm-hero,.vm-quota-bar,.k-stack .k-form,.k-stack .k-wrap,.db-status-card,.ws-site-card,.ws-sites-panel,.runtime-status){border-radius:14px}
+.ridge-live .main :is(.ct-list,.db-stack,.k-stack,.website-workspace,.release-workspace,.virtual-machine-page,.service-page) :is(.sk-body,.k-stack,.ws-card-grid,.db-stack,.query-workbench){gap:16px}
+.ridge-live .main .k-stack .k-empty{display:grid;place-content:center;padding:28px;color:var(--text-muted)}
+.ridge-live .main .k-stack .k-actions{gap:10px;flex-wrap:wrap}
+.ridge-live .main .kube-page .k-warn,.ridge-live .main .database-page :is(.db-probe-alert,.db-probe-warn,.query-notice),.ridge-live .main .virtual-machine-page :is(.vm-env-blocked,.vm-action-error,.vm-create-quota-warn),.ridge-live .main .ssh-page .ssh-readonly-banner{padding:13px 16px;border-radius:12px;font-size:13px;line-height:1.6}
+.ridge-live .main .website-workspace .ws-kpi-strip,.ridge-live .main .firewall-page .fw-metrics{gap:14px;background:transparent;border:none;box-shadow:none}
+.ridge-live .main :is(.website-workspace .ws-kpi,.firewall-page .fw-metric){border:1px solid var(--border);padding:17px 20px;border-radius:13px;background:var(--bg-card)}
+.ridge-live .main .website-workspace .ws-site-card{padding:18px;box-shadow:var(--rz-shadow)}
+.ridge-live .main .website-workspace :is(.ws-filter-pills,.ws-view-switch,.ws-card-view,.ws-site-table){gap:8px}
+.ridge-live .main [class*="runtime-"] :is(.sk-table,.el-table),.ridge-live[data-screen="website-templates"] .template-preview{border-radius:11px}
+.ridge-live .main :is(.template-variables,.template-actions,.runtime-actions){display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.ridge-live .main .rz-state-target{display:inline-flex;align-items:center;gap:6px;width:fit-content;color:var(--accent);font-size:12.5px;text-decoration:none;padding-top:5px}
+.ridge-live .main .rz-state-target:hover{text-decoration:underline;text-underline-offset:4px}
+.ridge-live .main :is(.tb-settings,.disk-layout,.tb-form,.device-rail,.tb-service-card,.ssh-service,.share-service-card,.share-service-head,.fw-settings-card,.proc-top,.proc-detail,.proc-page .surface,.disk-layout .panel,.fm-workspace,.fm-list-panel,.fm-places){border-radius:15px;border-color:var(--border);box-shadow:var(--rz-shadow)}
+.ridge-live .main .toolbox-page .tb-settings{padding:18px 20px;background:var(--bg-card)}
+.ridge-live .main .toolbox-page .tb-group{border-radius:12px;background:var(--bg-card);border:1px solid var(--border);overflow:hidden}
+.ridge-live .main .toolbox-page .tb-group h3{background:var(--bg-subtle);padding:12px 16px;font-size:14px;font-weight:600}
+.ridge-live .main :is(.ssh-page,.file-share-page,.disk-page,.firewall-page,.proc-page) :is(.service-state,.device-row,.filter-chip,.service-status,.risk-pill,.scope-seg,.rank-name,.fw-type-pill,.fw-proto,.fw-sys-badge){border-radius:8px}
+.ridge-live .main :is(.fw-settings-card,.tb-service-card,.share-service-card,.ssh-service,.proc-top){gap:14px;background:var(--bg-card)}
+.ridge-live .main .release-workspace :is(.rel-project-bar,.rel-readiness-bar,.rel-welcome-card,.rel-onboard-steps,.rel-step-item){border-radius:14px;box-shadow:none}
+.ridge-live .main .release-workspace .rel-step-item{border:1px solid var(--border);background:var(--bg-subtle);padding:16px}
+.ridge-live .main .release-workspace .rel-step-num{background:var(--accent-soft);color:var(--accent);border-radius:8px}
+.ridge-live .main .script-lib-page :is(.lib-bar,.lib-bar-left,.lib-bar-right){flex-wrap:wrap;min-width:0;gap:9px}
+
+/* The alert queue and inbox share a list/reading layout. */
+.ridge-live .main .alert-case .reading{border-radius:12px;box-shadow:none;border-color:var(--border);background:var(--bg-subtle)}
+.ridge-live .main .alert-case .reading strong{font-family:var(--font-sans);letter-spacing:-.5px}
+.ridge-live .main .alert-case .case-actions{gap:9px;flex-wrap:wrap}
+.ridge-live .main .inbox-page .inbox{gap:18px}
+/* Audit, team and admin views. */
+.ridge-live .main .audit-page .hero-metrics,.ridge-live .main :is(.aa-kpi-strip,.ul-kpi-strip,.at-kpi-strip,.ap-kpi-strip,.tm-kpi-strip){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;background:none;border:none;border-radius:0;box-shadow:none;padding:0;width:100%;max-width:none}
+.ridge-live .main :is(.aa-kpi,.ul-kpi,.at-kpi,.ap-kpi,.tm-kpi) button:hover{color:var(--accent)}
+.ridge-live .main .audit-records,.ridge-live .main .audit-body .audit-panel{border-radius:16px;border-color:var(--border);box-shadow:var(--rz-shadow)}
+.ridge-live .main :is(.platform-board,.settings-workspace,.team-manage-view) :is(.seg,.settings-scope-switch,.tm-team-pills),.ridge-live[data-screen="analytics"] .head-actions .seg{padding:4px;background:var(--bg-card);border-radius:11px;border:1px solid var(--border);box-shadow:none;display:inline-flex;gap:4px;flex-wrap:wrap;max-width:100%}
+.ridge-live .main .settings-scope-switch button,.ridge-live .main .platform-board .seg button,.ridge-live[data-screen="analytics"] .seg button{min-height:32px;line-height:1.4;padding:6px 12px;border-radius:8px;border:none;background:none;white-space:normal;color:var(--text-muted);font:500 13px var(--font-sans)}
+.ridge-live .main .team-manage-view :is(.tm-pill,.invite-row,.team-empty,.member-cell .mini-avatar,.role-pill),.ridge-live .main .team-overview-page :is(.to-guide-step,.team-card,.team-info-row,.team-empty-inline){border-radius:10px;border-color:var(--border)}
+.ridge-live .main .team-overview-page .team-home-grid{gap:var(--rz-gap)}
+.ridge-live .main .team-overview-page .to-empty-hero{padding-block:32px;min-height:180px}
+.ridge-live .main .team-overview-page .to-guide-grid{gap:14px}
+.ridge-live .main .team-overview-page .to-guide-step{background:var(--bg-subtle);padding:18px}
+.ridge-live .main .team-manage-view .tm-empty-ico{width:53px;height:53px;box-shadow:none;border-radius:15px;background:var(--accent-soft)}
+.ridge-live .main .account-page .ul-search,.ridge-live .main .perm-page .ps-search{max-width:100%;min-width:0;background:var(--bg-subtle);border:1px solid var(--border);border-radius:9px;min-height:35px;font-size:13px}
+.ridge-live .main .perm-page .account-avatar,.ridge-live .main .team-manage-view .mini-avatar{width:34px;height:34px;background:var(--accent-soft);color:var(--accent);font-weight:590;border-radius:10px}
+.ridge-live .main .models-workspace :is(.am-prov-chip,.today-item,.quota-block,.status-row,.free-field input,.free-field select),.ridge-live .main .security-workspace :is(.score-issues,.issue-row,.all-good-ico),.ridge-live[data-screen="analytics"] :is(.quota-item,.depth-item,.funnel-track){border-radius:11px}
+.ridge-live .main :is(.models-workspace,.security-workspace,.platform-board) :is(.top-grid,.today-grid,.score-card,.tab-pane,.platform-key-figures),.ridge-live[data-screen="analytics"] :is(.quota-grid,.dash-grid,.depth-grid){gap:16px}
+.ridge-live .main .models-workspace .am-prov-chip:is(.on,[aria-pressed=true]),.ridge-live[data-screen="punishments"] .pn-chip:is(.on,:hover){background:var(--accent-soft);color:var(--accent);border-color:var(--accent-border)}
+.ridge-live[data-screen="punishments"] :is(.pn-chips,.form-grid,.actions){gap:11px}
+.ridge-live[data-screen="punishments"] .pn-chip{border-radius:8px;padding:6px 10px;background:var(--bg-subtle);font:500 12px var(--font-sans);border:1px solid var(--border)}
+.ridge-live .main .admin-term-page :is(.replay-stage,.replay-term,.at-ip-pill,.date-field,.speed){border-radius:10px}
+.ridge-live .main .admin-term-page .replay-controls{gap:10px;flex-wrap:wrap}
+.ridge-live .main .admin-term-page .replay-controls input[type=range]{accent-color:var(--accent)}
+
+@media(max-width:1130px){
+ .ridge-live .main .audit-page .hero-metrics,.ridge-live .main :is(.aa-kpi-strip,.ul-kpi-strip,.at-kpi-strip,.ap-kpi-strip,.tm-kpi-strip){gap:10px}
+}
+@media(max-width:900px){
+ .ridge-live .main .audit-records .events th:last-child{width:82px}
+}
+@media(max-width:767px){
+ .ridge-live .main .audit-page .hero-metrics,.ridge-live .main :is(.aa-kpi-strip,.ul-kpi-strip,.at-kpi-strip,.ap-kpi-strip,.tm-kpi-strip,.platform-key-figures){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .ridge-live .main .memory-head .head-title,.ridge-live .main .memory-head .head-side,.ridge-live .main .memory-page .empty-library{flex-wrap:wrap}
+ .ridge-live .main .diagnose-topbar .page-name .view-mark,.ridge-live .main .term-topbar .view-mark{width:32px;height:32px}
+ .ridge-live .main .toolbox-page .tb-settings,.ridge-live .main .versions-page .protection-head{padding:13px}
+ .ridge-live .main .security-workspace .score-card{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch}
+ .ridge-live .main .security-workspace .score-main{border:0;width:100%;text-align:center}
+ .ridge-live .main .security-workspace .score-issues{padding:12px;min-width:0}
+ .ridge-live .main .team-overview-page .to-guide-grid{grid-template-columns:minmax(0,1fr)}
+ .ridge-live .main .nf-page .nf-card{padding:20px}
+ .ridge-live .main .nf-page .nf-card .sk-desc{max-width:67%}
+ .ridge-live .main .nf-page .nf-card .rz-art{mask-image:linear-gradient(90deg,transparent,black 75%);width:50%}
+ .ridge-live .main .nf-page .nf-actions{flex-wrap:wrap}
+}
+
+/* Theme and overflow fixes checked against the assembled app, including Element Plus teleports. */
+:root[data-theme] .ridge-live,:root[data-theme] :is(.el-drawer,.el-dialog,.el-message-box,.el-popper){
+ --el-bg-color:var(--bg-card);--el-bg-color-overlay:var(--bg-card);
+ --el-fill-color-blank:var(--bg-card);--el-fill-color:var(--bg-hover);
+ --el-fill-color-light:var(--bg-subtle);--el-fill-color-lighter:var(--bg-subtle);
+ --el-bg-color-page:var(--bg-app);--el-color-primary:var(--accent);
+ --el-text-color-primary:var(--text);--el-text-color-regular:var(--rz-fg);--el-text-color-secondary:var(--text-muted);
+ --el-border-color:var(--border-strong);--el-border-color-light:var(--border);--el-border-color-lighter:var(--border);
+ --el-disabled-bg-color:var(--bg-inset);--el-table-tr-bg-color:var(--bg-card);--el-table-bg-color:var(--bg-card)
+}
+:root[data-theme] .ridge-live .main .sk-page .el-table{--el-table-bg-color:var(--bg-card);--el-table-tr-bg-color:var(--bg-card);--el-table-header-bg-color:var(--bg-subtle);--el-table-row-hover-bg-color:var(--bg-hover);--el-table-border-color:var(--border)}
+:root[data-theme] .ridge-live .main .el-table :is(.el-table__empty-block,.el-table__empty-text){background:var(--bg-card);color:var(--text-muted)}
+:root[data-theme=night] .ridge-live .main .el-table td.el-table__cell{background-color:var(--bg-card)}
+:root[data-theme=night] .ridge-live .main .el-table tr:hover td.el-table__cell{background-color:var(--bg-hover)}
+:root[data-theme=night] .ridge-live .main :is(.sk-page input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden],.el-input__inner,.el-range-input,.el-select__input),.sk-page .ipt,.sk-page .el-input__wrapper){background-color:var(--bg-card);color:var(--text);border-color:var(--border-strong)}
+

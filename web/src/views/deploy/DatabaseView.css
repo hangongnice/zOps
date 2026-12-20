@@ -1,0 +1,217 @@
+.database-wall-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); white-space: nowrap; text-decoration: none; }
+.db-stack { display: flex; flex-direction: column; gap: 12px; }
+.db-host-select { width: 176px; }
+.db-type-select { width: 204px; }
+.db-type-prefix { color: var(--text-muted); font-size: 13px; margin-right: 4px; }
+.db-refresh-btn { padding-inline: 11px; font-size: 15px; }
+
+/* 服务状态条（完全复用项目卡片/语义令牌） */
+.db-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 12px 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+}
+.db-status-left { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.db-ver-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.db-status-ops { display: inline-flex; align-items: center; gap: 10px; margin-left: 6px; }
+.db-st-link {
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.db-st-link:hover:not(:disabled) { text-decoration: underline; }
+.db-st-link:disabled { opacity: 0.5; cursor: not-allowed; }
+.db-st-sep { width: 1px; height: 13px; background: var(--border-strong); }
+
+.db-status-meta { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.db-meta-chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.db-meta-host { color: var(--text-muted); font-size: 12.5px; }
+
+.db-probe-alert, .db-probe-warn {
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.db-probe-alert { background: var(--danger-soft); border: 1px solid var(--danger-border); color: var(--danger-text); }
+.db-probe-warn { background: var(--warn-soft); border: 1px solid var(--warn-border); color: var(--warn-text); }
+
+/* 类型下拉选项行 */
+.db-opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 190px; }
+.db-opt-action { padding: 6px 14px 4px; border-top: 1px solid var(--border); }
+
+/* 服务未启动遮罩 + 凭据引导条 */
+.db-table-stage { position: relative; min-height: 200px; }
+.db-mask-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  background: var(--bg-subtle);
+}
+.db-mask-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lift);
+  font-size: 14px;
+  color: var(--text);
+}
+.db-auth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 20px;
+  padding: 18px 20px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+.db-auth-banner strong { display: block; font-size: 14.5px; color: var(--text); margin-bottom: 4px; }
+.db-auth-banner p { margin: 0; font-size: 13px; color: var(--text-muted); max-width: 640px; }
+.db-auth-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Redis 控制台 */
+.db-redis-stage { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.db-redis-out {
+  min-height: 320px;
+  max-height: 460px;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--term-bg);
+  color: var(--term-text);
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.db-redis-welcome { color: var(--term-dim); }
+.db-redis-entry { margin-bottom: 12px; }
+.db-redis-cmd { color: var(--term-accent); font-weight: 600; margin-bottom: 3px; }
+.db-redis-res { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.db-redis-res.is-err { color: var(--term-err); }
+.db-redis-input-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.db-redis-input-bar > .el-input { flex: 1; min-width: 240px; }
+.db-stopped-box { padding: 48px 20px; text-align: center; color: var(--text-muted); }
+
+/* 通用返回/标题/表格元素 */
+.db-back-btn { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
+.db-back-btn:hover { background: var(--bg-hover); color: var(--accent); }
+.db-sub-title { font-weight: 600; font-size: 14px; color: var(--text); }
+
+.db-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.db-name-go { font-style: normal; font-size: 11.5px; color: var(--accent); opacity: 0; transition: opacity 140ms ease; }
+.db-name:hover { color: var(--accent); }
+.db-name:hover .db-name-go { opacity: 1; }
+
+.db-desc {
+  width: 100%;
+  max-width: 240px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.db-desc::placeholder { color: var(--text-faint); }
+.db-desc:hover { border-color: var(--border-strong); }
+.db-desc:focus { outline: none; border-color: var(--accent); background: var(--bg-input); }
+
+.row-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.db-inline-row { display: flex; gap: 6px; width: 100%; }
+.db-auth-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+.db-tag-list { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* SQL 工作台 */
+.query-workbench { display: grid; grid-template-columns: minmax(210px, 260px) minmax(0, 1fr); gap: 18px; }
+.query-editor { min-width: 0; display: flex; flex-direction: column; }
+.query-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.db-safe-pill { padding: 1px 8px; border-radius: 999px; background: var(--success-soft); color: var(--success-text, var(--success)); font-size: 11.5px; font-weight: 500; }
+.sql-editor-shell :deep(textarea) { font-family: var(--font-mono); font-size: 13px; line-height: 1.6; background: var(--term-bg); color: var(--term-text); border-color: var(--term-control-border); box-shadow: none; }
+.query-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 8px; }
+.sql-ai-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; font-size: 12px; color: var(--text-muted); }
+.sql-preset-chip { padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-subtle); color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.sql-preset-chip:hover { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+.result-meta { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 6px; font-size: 12.5px; color: var(--text-muted); }
+
+.ai-query-form { display: grid; gap: 6px; }
+.ai-query-form label { margin-top: 6px; color: var(--text-muted); font-size: 13px; }
+.ai-query-form :is(select, textarea) { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--text); background: var(--bg-input); font: inherit; }
+.ai-dialog-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.query-context, .query-notice { margin: 0; padding: 9px 12px; border-inline-start: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: var(--accent-soft); color: var(--text); font-size: 13px; }
+.cfg { margin: 0; }
+.cfg > div { display: flex; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.cfg dt { flex: none; width: 96px; color: var(--text-muted); font-size: 13px; }
+.cfg dd { margin: 0; color: var(--text); font-size: 13px; }
+.field-label { font-size: 12.5px; color: var(--text-muted); font-weight: 500; }
+.db-hint, .muted { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+.mono { font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
+
+@media (max-width: 900px) {
+  .query-workbench { grid-template-columns: 1fr; }
+  .db-host-select, .db-type-select { width: 100%; }
+}
+
+.db-redis-stage:has(.redis-instance) { display:grid; grid-template-columns:clamp(160px,19%,230px) minmax(0,1fr); gap:14px; padding:14px; }
+.redis-instance,.redis-console { border-radius:var(--r-md); min-width:0; }
+.redis-instance { display:flex; flex-direction:column; align-items:flex-start; gap:8px; background:var(--bg-card); border:1px solid var(--card-border); padding:14px; }
+.redis-instance h3,.redis-console h3 { margin:0 0 5px; font-size:15px; }
+.redis-instance h3:not(:first-child) { margin-top:12px; }
+.redis-instance span { font-size:12px; color:var(--text-muted); overflow-wrap:anywhere; }
+.redis-instance .sk-btn { max-width:100%; white-space:normal; text-align:start; }
+.redis-console { display:flex; flex-direction:column; padding:16px; min-height:clamp(330px,55vh,620px); background:var(--term-bg); color:var(--term-text); }
+.redis-console .db-redis-out { flex:1; height:auto; min-height:130px; padding:0; background:transparent; color:inherit; }
+.redis-console .db-redis-input-bar { padding-top:10px; margin-top:auto; }
+@media (max-width:850px) { .db-redis-stage:has(.redis-instance) { grid-template-columns:minmax(0,1fr); } .redis-instance { flex-flow:row wrap; align-items:center; } }
+
+ .redis-more summary { cursor:pointer; color:var(--text-muted); font-size:12px; }
+.redis-more .sk-btn { display:block; margin-top:6px; }

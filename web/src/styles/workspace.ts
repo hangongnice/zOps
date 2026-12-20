@@ -1,0 +1,13 @@
+// 工作台共用的样式。业务组件样式由 Vite 按实际使用的标签导入。
+import '@/styles/panel-skin.css'
+import '@/ridge/skin.css'
+import '@/ridge/workspace.css'
+import '@/ridge/modules.css'
+import '@/ridge/consistency.css'
+import '@/ridge/polish.css'
+import '@/ridge/summit.css'
+import '@/ridge/comfort.css'
+import '@/ridge/controls.css'
+import '@/ridge/prism.css'
+import '@/ridge/teamWorkspace.css'
+import '@/ridge/skins.css'

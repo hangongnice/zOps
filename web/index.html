@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <base href="/" />
+    <!-- theme-color 必须排在 theme-init.js 之前：那个脚本要按当前主题改写它，
+         脚本执行时需要通过这个标签同步浏览器主题颜色。 -->
+    <meta name="theme-color" content="#f3f6fa" />
+    <script src="/theme-init.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex,nofollow,noarchive" />
+    <meta name="description" content="智维服务器运维工作台，集中查看主机状态、告警与诊断记录，管理应用部署和团队协作。" />
+    <title>zOps · 智维 AI 服务器运维平台</title>
+    <!-- 标签页图标：终端星芒标记 -->
+    <link rel="icon" type="image/svg+xml" href="/favicon-blue.svg" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="startup" role="status">
+        <strong>智维</strong>
+        <p id="startup-message">正在加载工作台…</p>
+        <button id="startup-retry" type="button" hidden>重新加载</button>
+        <noscript>请启用 JavaScript 后刷新页面。</noscript>
+      </div>
+    </div>
+    <script src="/startup.js"></script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

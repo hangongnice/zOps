@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <mask id="zopsZ">
+      <rect width="64" height="64" fill="black"/>
+      <path d="M18 19 H48 L19 44 H48.5" fill="none" stroke="white" stroke-width="11"
+            stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="48" cy="19" r="3.6" fill="black"/>
+    </mask>
+  </defs>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" fill="#005eeb"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" fill="#fff" mask="url(#zopsZ)"/>
+</svg>

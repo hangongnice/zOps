@@ -1,0 +1,9 @@
+target/
+logs/
+uploads/
+recordings/
+src/main/resources/application-local*
+.env*
+*.log
+src/main/resources/application-prod*
+config/application-*

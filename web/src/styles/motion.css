@@ -1,0 +1,362 @@
+/* ==================== 2. 顶部多页签条平滑进出 ==================== */
+.shell-tab-enter-active {
+  transition: opacity 180ms var(--motion-settle), transform 180ms var(--motion-settle);
+}
+.shell-tab-leave-active {
+  transition: opacity 130ms var(--motion-exit), transform 130ms var(--motion-exit);
+}
+.shell-tab-enter-from {
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+}
+.shell-tab-leave-to {
+  opacity: 0;
+  transform: scale(0.94);
+}
+.shell-tab-move {
+  transition: transform 200ms var(--motion-settle);
+}
+
+/* ==================== 3. 控件与按钮按压手感 ==================== */
+:is(.modern-layout, .el-dialog, .el-drawer) :is(
+  .sk-btn,
+  .el-button,
+  .p-tab,
+  .opt,
+  .ex-cta,
+  .topbar-action,
+  .link-btn,
+  .ct-tab,
+  .db-tab,
+  .vm-tab,
+  .tb-tab,
+  .audit-tabs button,
+  .schedule-counts button,
+  .fw-scope-btn,
+  .as-cat
+) {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 180ms var(--motion-settle),
+    transform 120ms var(--motion-settle);
+}
+
+:is(.modern-layout, .el-dialog, .el-drawer) :is(
+  .sk-btn,
+  .el-button,
+  .ex-cta,
+  .topbar-action,
+  .schedule-counts button,
+  .fw-scope-btn
+):not(:disabled):not(.is-disabled):active {
+  transform: translateY(1px) scale(0.985);
+}
+
+:is(.modern-layout, .el-dialog, .el-drawer) :is(
+  .sk-btn,
+  .el-button,
+  .p-tab,
+  .opt,
+  .ex-cta,
+  .topbar-action
+):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  :is(.modern-layout, .el-dialog, .el-drawer) :is(
+    .sk-btn-primary,
+    .el-button--primary:not(.is-plain):not(.is-link)
+  ):not(:disabled):not(.is-disabled):hover {
+    box-shadow: 0 4px 12px rgb(0 94 235 / 0.24);
+  }
+  .sk-btn:not(:disabled):active,
+  .theme-trigger:active,
+  .tb-icon:active {
+    transform: translateY(1px) scale(0.985);
+  }
+}
+
+/* ==================== 4. 输入框与搜索框聚焦柔光 ==================== */
+.modern-layout :is(input, select, textarea, .ipt, .sk-input, .el-input__wrapper, .el-select__wrapper, .el-textarea__inner) {
+  transition:
+    border-color 160ms ease,
+    box-shadow 200ms var(--motion-settle),
+    background-color 160ms ease;
+}
+
+.modern-layout :is(.ipt, .sk-input):focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ==================== 5. 弹窗、抽屉与浮层菜单 ==================== */
+.el-dialog {
+  --el-transition-duration: 200ms;
+}
+.el-drawer {
+  box-shadow: -8px 0 32px rgb(var(--shadow-color) / 0.14);
+}
+.el-popper {
+  --el-transition-duration: 150ms;
+}
+.dialog-fade-enter-active .el-dialog {
+  animation: dialog-pop-in 210ms var(--motion-settle);
+}
+.dialog-fade-leave-active .el-dialog {
+  animation: dialog-pop-in 120ms var(--motion-exit) reverse;
+}
+
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.menu-pop-enter-active {
+  transition: opacity 160ms var(--motion-settle), transform 160ms var(--motion-settle);
+}
+.menu-pop-leave-active {
+  transition: opacity 100ms var(--motion-exit), transform 100ms var(--motion-exit);
+}
+.menu-pop-enter-from,
+.menu-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.975);
+}
+
+.theme-menu,
+.more-menu,
+.nav-flyout,
+.shell-team-menu {
+  animation: menu-pop 180ms var(--motion-settle) both;
+}
+
+/* The fixed session actions menu must keep viewport-relative coordinates. */
+.history-panel {
+  animation: history-fade 180ms var(--motion-settle) both;
+}
+
+@keyframes history-fade {
+  from { opacity: 0; }
+}
+
+@keyframes menu-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.theme-trigger,
+.theme-option,
+.tb-icon {
+  transition:
+    border-color 180ms ease,
+    box-shadow 220ms var(--motion-settle),
+    background-color 160ms ease,
+    transform 180ms var(--motion-settle);
+}
+
+.theme-menu-item {
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.theme-menu-item .swatches {
+  transition: transform 220ms var(--motion-settle);
+}
+.theme-menu-item:hover .swatches {
+  transform: translateX(3px);
+}
+
+/* ==================== 6. 侧栏导航与折叠微动（左侧竖条精调） ==================== */
+.workspace-nav-link {
+  position: relative;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 200ms var(--motion-settle);
+}
+.workspace-nav-link::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 4px;
+  height: 14px;
+  margin-top: -7px;
+  background: var(--accent);
+  border-radius: 4px;
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition: opacity 160ms ease, transform 240ms var(--motion-settle);
+}
+.workspace-nav-link.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.workspace-nav-link svg,
+.group-toggle svg:first-child {
+  transition: transform 220ms var(--motion-settle), color 160ms ease;
+}
+.workspace-nav-link:hover svg {
+  transform: translateX(2px);
+}
+.modern-layout .collapse-btn {
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 200ms var(--motion-settle),
+    transform 160ms var(--motion-settle);
+}
+.modern-layout .collapse-btn:hover {
+  box-shadow: 0 2px 8px rgb(0 94 235 / 0.16);
+}
+.modern-layout .collapse-btn:active {
+  transform: scale(0.92);
+}
+.modern-layout .collapse-btn svg {
+  transition: transform 240ms var(--motion-settle);
+}
+
+/* ==================== 7. 卡片、表格与子页签面板 ==================== */
+.modern-layout .el-table__row,
+.modern-layout .el-table__row td,
+.modern-layout .tbl tbody tr,
+.modern-layout .ct-table tbody tr,
+.modern-layout .fw-table tbody tr,
+.modern-layout .fs-table tbody tr,
+.modern-layout .schedule-table tbody tr {
+  transition: background-color 130ms ease;
+}
+
+.modern-layout :is(.ring-fill, .gauge-fill) {
+  transition: stroke-dasharray 420ms var(--motion-settle), stroke 160ms ease;
+}
+
+.modern-layout :is(
+  .expert-card,
+  .as-card,
+  .stat-card,
+  .kpi,
+  .fw-metric,
+  .fs-metric,
+  .mode-card,
+  .entrance-card,
+  .theme-option,
+  .host-card,
+  .hero .ops-item
+) {
+  transition:
+    transform 220ms var(--motion-settle),
+    box-shadow 220ms var(--motion-settle),
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.modern-layout .hero .ops-item .ops-ico {
+  transition: transform 240ms var(--motion-settle), color 180ms ease;
+}
+
+@media (hover: hover) {
+  .modern-layout :is(
+    .expert-card,
+    .as-card,
+    .stat-card,
+    .kpi,
+    .fw-metric,
+    .fs-metric,
+    .mode-card,
+    .entrance-card,
+    .theme-option,
+    .host-card
+  ):hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-border);
+    box-shadow: 0 6px 18px rgb(var(--shadow-color) / 0.08);
+  }
+
+  :root .modern-layout .hero .ops-item:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 18px rgb(var(--shadow-color) / 0.08);
+    border-color: var(--accent-border);
+  }
+  :root .modern-layout .hero .ops-item:hover .ops-ico {
+    transform: scale(1.1);
+  }
+}
+
+.modern-layout .composer {
+  transition: border-color 220ms ease, box-shadow 280ms var(--motion-settle);
+}
+.modern-layout .composer:focus-within {
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 12px 32px rgb(var(--shadow-color) / 0.08);
+}
+
+/* 模块内子页签面板切换：与主切页一致的轻横向滑入 */
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.modern-layout :is(.ct-panel, .fw-panel, .fs-panel, .p-state, .db-missing) {
+  animation: panel-enter 190ms var(--motion-settle) both;
+}
+
+/* AI 首页局部区块轻入场节奏 */
+@keyframes workspace-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root .modern-layout .hero-inner > .hero-brand { animation: none; }
+:root .hero-brand h1 { animation: workspace-arrive 240ms var(--motion-settle) 20ms both; }
+:root .hero-brand .hero-sub { animation: workspace-arrive 240ms var(--motion-settle) 45ms both; }
+:root .hero-inner > .scene-switch { animation: workspace-arrive 240ms var(--motion-settle) 70ms both; }
+:root .hero-inner > .composer { animation: workspace-arrive 260ms var(--motion-settle) 0ms backwards; }
+:root .hero-inner > .ops-panel { animation: workspace-arrive 260ms var(--motion-settle) 90ms backwards; }
+
+/* ==================== 8. 实时在线/运行状态克制呼吸指示 ==================== */
+@keyframes status-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(103 194 58 / 0.42);
+  }
+  65% {
+    box-shadow: 0 0 0 5px rgb(103 194 58 / 0);
+  }
+}
+
+[data-motion=comfort] .modern-layout :is(
+  .p-status.tone-success .p-status-dot,
+  .run-dot,
+  .fw-dot.is-on,
+  .fs-dot.is-on,
+  .status-dot.online,
+  .status-dot.running
+) {
+  animation: status-breathe 2.4s ease-out infinite;
+}

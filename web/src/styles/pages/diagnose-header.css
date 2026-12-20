@@ -1,0 +1,29 @@
+.ridge-live .main .diagnose-topbar .tb-left{gap:14px}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .tb-left{gap:6px;flex-wrap:wrap}
+}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .page-name{font-size:19px}
+}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .tb-left,.ridge-live .main .diagnose-topbar .tb-right{flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap;max-width:100%}
+}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .page-name{width:100%}
+}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .tb-right .session-tools{margin-right:auto}
+}
+@media (max-width:767px){
+  .ridge-live .main .diagnose-topbar .tb-host{max-width:60%}
+}
+.assistant-host>.rz-i:first-child{color:var(--accent)}
+@media (max-width:900px){
+  .ridge-live .main .diagnose-topbar .assistant-toggle{display:none}
+}
+@media (min-width:901px) and (max-width:1140px){
+  .ridge-live .main .diagnose-topbar .tb-left{gap:8px}
+}
+@media (min-width:901px) and (max-width:1140px){
+  .ridge-live .main .diagnose-topbar .tb-host{min-width:88px}
+}

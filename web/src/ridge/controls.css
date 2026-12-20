@@ -1,0 +1,38 @@
+.ridge-live #app-sidebar .rz-nav .rz-entry:is([aria-current=page],.sel:not([aria-expanded=true])) .selection-bed{box-shadow:none}
+.ridge-live #app-sidebar .rz-nav .rz-entry{border-radius:9px;font-weight:500}
+.ridge-live #app-sidebar .rz-nav .rz-entry:focus-visible{outline-offset:1px}
+.ridge-live #app-sidebar .rz-nav .rz-entry:hover>.rz-i:first-of-type{transform:none}
+.ridge-live #app-sidebar .rz-caption{letter-spacing:0}
+.ridge-live #app-sidebar .side-foot .nav-item.on{border-radius:9px;box-shadow:none}
+.ridge-live .main .workspace-toolbar .account-actions .rz-profile b{box-shadow:none}
+.ridge-live .workspace-tools .rz-profile{min-height:36px}
+.ridge-live .main .sk-page .view-mark,.ridge-live .main .diagnose-topbar .view-mark,.ridge-live .main .term-topbar .view-mark{
+  width:40px;height:40px;border-radius:12px;color:var(--accent);background:var(--bg-card);border-color:var(--border);box-shadow:none
+}
+.ridge-live .main .sk-page .resource-heading .resource-title-line h1,.ridge-live .main .diagnose-topbar .page-name{font-weight:600;letter-spacing:0}
+.ridge-live .main :is(.sk-page,.rz-grid,.rz-head) :is(.sk-btn.sk-btn-primary,.rz-btn.primary,.el-button--primary):not(:disabled,.is-link,.is-plain,.is-text,.is-disabled),
+body :is(.el-message-box,.el-dialog,.el-drawer) .el-button--primary:not(:disabled,.is-link,.is-plain,.is-text,.is-disabled){
+  box-shadow:none;background-image:none
+}
+.ridge-live .main .rz-card>header h2,.ridge-live .main .rz-grid h2,.ridge-live .main .sk-page .p-card-title{font-weight:600;letter-spacing:0}
+.ridge-live .main .rz-fleet header .rz-link,.ridge-live .main .rz-alerts header .rz-link{font-weight:500}
+
+/* 让输入和目标处于同一区域，任务模板沿同一基线排列。 */
+/* 实例状态、日常管理、启停操作分组 */
+
+/* 检索面板：组名只标一次，键盘高亮和可见结果同步。 */
+.rz-box[open] .rz-list{padding:0 8px 8px}
+.rz-box[open] .result-section{padding:12px 12px 4px;font-size:12px;font-weight:550;color:var(--text-muted)}
+.rz-box[open] .rz-list button[role=option]{border-radius:8px;min-height:44px;padding:6px 12px;gap:12px}
+.rz-box[open] .rz-list button[role=option]>i{width:24px;height:24px;border:0;background:transparent;box-shadow:none}
+.rz-box[open] .rz-list button[role=option]>.rz-i{margin-left:auto}
+.rz-box[open] .rz-list button[role=option] small+.rz-i{margin-left:0}
+.rz-box[open] .rz-list button[role=option] small{font:12px var(--font-mono)}
+.rz-box[open] .finder-filters{border-bottom:1px solid var(--border-faint)}
+body .account-links,.rz-box[open],.ridge-live .main .db-main-card,.ridge-live .main .rz-chat-pane,.ridge-live .main .rz-card,.ridge-live .main .rz-rail .rz-card{border-color:var(--border)}
+.ridge-live .main .sk-empty.ridge-empty .empty-halo .sk-empty-ico{box-shadow:none;border:1px solid var(--border);background:var(--bg-subtle)}
+.ridge-live .main .sk-empty.ridge-empty .empty-traces{opacity:.32}
+
+.sk-page:has(> .refresh-progress){position:relative}
+:where(h1,h2,.sk-title,.el-empty__description){text-wrap:balance}
+:where(.sk-desc,.el-form-item__error,.el-alert__description){text-wrap:pretty}

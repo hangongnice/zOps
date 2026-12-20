@@ -1,0 +1,208 @@
+.rz-chat-pane{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:1px solid var(--border);background:var(--bg-card);box-shadow:var(--rz-shadow);position:relative;min-width:0}
+.ridge-live .main .rz-chat-pane .hero,.ridge-live .main .rz-chat-pane .composer-wrap{background:var(--bg-card);padding:22px;min-width:0}
+.ridge-live .main .rz-chat-pane .hero-inner{gap:18px}
+.ridge-live .main .rz-chat-pane .intro{border:0;box-shadow:none;background:var(--bg-subtle);border-radius:13px;padding:22px;position:relative;overflow:hidden}
+.ridge-live .main .rz-chat-pane .intro .intro-head{display:flex;gap:12px;align-items:center}
+.ridge-live .main .rz-chat-pane .intro .intro-brand{display:none}
+.ridge-live .main .rz-chat-pane .intro h1{font-size:21px;letter-spacing:-.4px}
+.ridge-live .main .rz-chat-pane .intro .intro-mode{border:0;background:var(--accent-soft);color:var(--accent);font-size:12px;padding:4px 9px}
+.ridge-live .main .rz-chat-pane .intro .intro-mode.is-deploy{color:var(--rz-orange);background:var(--warn-soft)}
+.ridge-live .main .rz-chat-pane .hero-inner:has(.intro-action){margin:auto;text-align:center}
+.ridge-live .main .rz-chat-pane .hero-inner:has(.intro-action) .intro{background:none;text-align:center}
+.ridge-live .main .rz-chat-pane .intro:has(.intro-action) :is(.intro-head,.intro-action,.intro-copy){justify-content:center;align-items:center;text-align:center}
+.ridge-live .main .rz-chat-pane .intro:has(.intro-action) .intro-action{flex-direction:column;gap:15px}
+.ridge-live .main .rz-chat-pane :is(.composer,.preset,.draft-panel,.scenario-card){border-radius:13px;box-shadow:none;border-color:var(--border)}
+@media(max-height:820px){
+  .ridge-live .main .rz-chat-pane .hero{padding:16px}
+  .ridge-live .main .rz-chat-pane .intro{padding:15px}
+}
+@media(max-width:767px){
+  .ridge-live .main .rz-chat-pane .hero{padding:12px}
+  .ridge-live .main .rz-chat-pane .hero-inner{gap:13px}
+  .ridge-live .main .rz-chat-pane .intro{padding:13px}
+}
+.ridge-live .diagnosis-workspace .rz-chat-pane .intro{background:linear-gradient(105deg,var(--ui-tint),var(--bg-subtle));border-radius:14px;padding:20px}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero-inner:has(.intro-action){border-radius:16px;padding:30px 12px;background:linear-gradient(160deg,var(--ui-tint),var(--bg-card));max-width:580px;align-content:center}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .intro .intro-mode{padding:4px 10px;font-size:12px}
+.ridge-live .diagnosis-workspace .rz-chat-pane .hero .ops-panel h2{font-family:var(--font-sans);font-size:16px;letter-spacing:-.15px}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer{border:1px solid var(--border-strong);border-radius:14px;background:var(--bg-card);transition:box-shadow .18s,border-color .18s}
+.ridge-live .main .rz-chat-pane .composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.ridge-live .rz-chat-pane .composer-wrap .composer{max-width:100%}
+@media(max-width:767px){
+  .ridge-live .main .rz-chat-pane .hero .intro{padding:12px}
+  .ridge-live .main .rz-chat-pane .hero .intro h1{font-size:18px}
+  .ridge-live .main .rz-chat-pane .hero-inner{gap:12px}
+}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer{border-color:color-mix(in srgb,var(--accent) 16%,var(--border));border-radius:17px;box-shadow:0 3px 12px #1b468709}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer:focus-within{border-color:var(--accent);box-shadow:var(--focus-ring)}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar{padding:10px 0 11px;margin-inline:13px;gap:7px 10px;position:relative;border-top:0}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar::before{content:"";position:absolute;inset:0 4px auto;height:1px;background:var(--border-faint)}
+.diagnose-composer {container-name:assistant;container-type:inline-size}
+.ridge-live .main .rz-chat-pane .diagnose-composer .cb-left,.ridge-live .main .rz-chat-pane .diagnose-composer .cb-right{gap:3px}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar :is(.composer-tool,.policy-trigger,.search-chip,.model-tag){
+ font-size:13px;min-height:34px;box-sizing:border-box;line-height:1.3;color:var(--text-secondary);background:transparent;border:0;box-shadow:none;display:inline-flex;align-items:center;gap:6px;border-radius:9px;font-family:inherit;font-weight:500;padding:5px 9px;white-space:nowrap;transition:background-color var(--dur-fast),color var(--dur-fast)
+}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .model-tag{max-width:min(310px,56vw);font-size:13px;font-weight:550;color:var(--text);gap:7px;padding-inline:9px}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .policy-trigger.is-readonly svg{color:var(--text-secondary)}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar :is(.composer-tool,.policy-trigger,.search-chip,.model-tag,.mic,.enhance-action):hover:not(:disabled){color:var(--text);background:var(--bg-hover)}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar :is(.model-tag[aria-expanded=true],.policy-trigger[aria-expanded=true],.search-chip[aria-pressed=true],.expert-trigger.on){background:var(--accent-soft);color:var(--accent)}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .expert-wrap.chosen{box-shadow:none}
+.diagnose-composer .tool-divider{width:1px;flex:none;height:15px;margin:0 5px;background:var(--border)}
+.diagnose-composer .expert-note{flex:none;margin:0;padding:6px 8px 9px;color:var(--text-muted);font-size:12px;line-height:1.55}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .send-btn{width:36px;height:36px;border-radius:50%;margin-inline-start:4px}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .send-btn:disabled{background:var(--bg-inset);color:var(--text-faint);opacity:.8}
+.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .send-btn:not(:disabled){box-shadow:0 2px 4px rgba(var(--shadow-color),.13);background:var(--primary-gloss);color:white}
+.ridge-live .main .rz-chat-pane .diagnose-composer .cb-right :is(.mic,.enhance-action){width:32px;min-width:32px;height:32px;display:grid;place-items:center;border-radius:9px;padding:0}
+.diagnose-composer .cb-right .enhance-action svg,.diagnose-composer .cb-right .mic svg{height:17px;width:17px}
+.ridge-live .main .rz-chat-pane .diagnose-composer .cb-left .policy-trigger:not(.is-readonly){color:var(--warn-text);background:var(--warn-soft)}
+@container assistant (max-width:790px){
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .attach-trigger span{display:none}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .attach-trigger{width:33px;padding:0}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar :is(.composer-tool,.policy-trigger,.search-chip,.model-tag){padding-inline:7px}
+}
+@container assistant (max-width:705px){
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar{margin-inline:9px}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .cb-right{width:100%;justify-content:flex-end}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .mpicker{margin-right:auto;flex:1}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .model-tag{max-width:100%}
+}
+@container assistant (max-width:409px){
+  .diagnose-composer .tool-divider{display:none}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar :is(.composer-tool,.policy-trigger,.search-chip,.model-tag){font-size:12px;gap:4px;padding-inline:5px}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .cb-left,.ridge-live .main .rz-chat-pane .diagnose-composer .cb-right{gap:1px}
+  .diagnose-composer .intensity .level{display:none}
+  .diagnose-composer .chip-text{max-width:6em}
+}
+@container assistant (max-width:314px){
+  .diagnose-composer .policy-trigger.is-readonly svg,.diagnose-composer .model-tag>.rz-i:first-child,.diagnose-composer .expert-trigger>svg:first-child{display:none}
+  .ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .cb-right .mic,.ridge-live .main .rz-chat-pane .diagnose-composer .composer-bar .enhance-action{width:28px;min-width:28px}
+}
+@container assistant (max-width:560px){
+  .diagnose-composer .cb-left{width:100%;flex-wrap:nowrap}
+  .diagnose-composer .cb-left:has(.ctx){flex-wrap:wrap}
+  .diagnose-composer .cb-left .ctx{flex:none}
+  .diagnose-composer .cb-left .ctx .pill{gap:4px;padding-inline:4px}
+  .diagnose-composer .cb-right.is-running .mpicker{min-width:96px}
+  .diagnose-composer .expert-wrap{flex:0 1 auto;min-width:0}
+  .diagnose-composer .expert-trigger{min-width:0}
+  .diagnose-composer .expert-trigger .trigger-caret{flex:none}
+  .diagnose-composer .expert-wrap.chosen .expert-trigger>svg:first-child{display:none}
+  .diagnose-composer .expert-chip{width:24px}
+  .diagnose-composer .attach-trigger,.diagnose-composer .perm-mode-picker,.diagnose-composer .search-control{flex:none}
+  .diagnose-composer .policy-prefix{display:none}
+  .diagnose-composer .policy-trigger:not(.is-readonly)>span:first-of-type{max-width:8em;white-space:normal;line-height:1.4}
+  .diagnose-composer .policy-trigger:not(.is-readonly)>svg{display:none}
+}
+@container assistant (max-width:374px){
+  .diagnose-composer .cb-left .search-full,.diagnose-composer .cb-left:has(.chosen) .policy-trigger svg{display:none}
+}
+@container assistant (max-width:301px){
+  .diagnose-composer .search-full,.diagnose-composer .cb-left .expert-trigger svg:first-child,.diagnose-composer .cb-left .policy-trigger svg{display:none}
+  .diagnose-composer .cb-left:has(.chosen) .search-chip>span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+}
+.ridge-live .main .diagnosis-workspace .ops-item{
+  border:1px solid var(--border);border-radius:13px;
+  background:linear-gradient(140deg,var(--bg-card) 50%,var(--bg-subtle));box-shadow:0 1px 2px #17376605;
+  transition:background .15s,border-color .2s,box-shadow .2s
+}
+.ridge-live .main .diagnosis-workspace .ops-item:hover{border-color:var(--accent-border);background:var(--ui-tint);box-shadow:0 4px 12px #1b46870b}
+.ridge-live .main .diagnosis-workspace .ops-item strong{font-size:14px;font-weight:610;color:var(--text)}
+.ridge-live .main .rz-chat-grid.context-folded{grid-template-columns:minmax(0,1fr)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane{border-radius:var(--shell-radius)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero{padding:clamp(16px,1.46vw,32px);background:linear-gradient(180deg,var(--bg-card) 66%,color-mix(in srgb,var(--surface-blue) 30%,var(--bg-card)))}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero-inner{max-width:1180px;gap:21px}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .intro:not(:has(.intro-action)){
+  padding:clamp(21px,2.1vw,34px) clamp(19px,1.9vw,34px);
+  border-radius:17px;background:linear-gradient(109deg,var(--ui-tint),var(--bg-subtle) 57%,var(--surface-blue));
+  box-shadow:inset 0 1px var(--glint)
+}
+.ridge-live .main .rz-chat-pane .intro:not(:has(.intro-action))::after{display:none}
+.ridge-live .main .rz-chat-pane .intro .intro-head{gap:10px}
+.ridge-live .main .rz-chat-pane .intro .intro-copy p{font-size:14px;line-height:1.65;color:var(--text-muted);max-width:68%;margin-top:4px}
+.ridge-live .main .rz-chat-pane .intro .intro-mode:not(.is-deploy){background:var(--bg-card);color:var(--nav-ink);box-shadow:0 1px 3px #374a7a09;border:1px solid var(--glass-line);line-height:1.3}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer{border:1px solid color-mix(in srgb,var(--accent) 15%,var(--border));border-radius:18px;box-shadow:0 5px 16px #27428008,0 1px 3px #23478906}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent),0 5px 16px #2742800a}
+.ridge-live .main .diagnosis-workspace .hero .composer-input{min-height:108px;font-size:15px;line-height:1.65;padding:18px 19px 10px}
+.ridge-live .main .rz-chat-pane .hero .preset-head{margin:4px 0 15px;gap:9px;flex-wrap:wrap}
+.ridge-live .main .rz-chat-pane .hero .ops-item{
+ position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;align-content:center;
+ gap:5px 13px;min-height:92px;text-align:left;padding:17px;
+ background:var(--bg-card);border-radius:14px;box-shadow:0 1px 4px #17264004
+}
+.ridge-live .main .rz-chat-pane .hero .ops-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ridge-live .main .rz-chat-pane .hero .ops-grid .ops-ico{grid-row:1 / 3;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;color:var(--accent);background:var(--accent-soft)}
+.ridge-live .main .rz-chat-pane .hero .ops-grid .ops-item:nth-child(4n+2) .ops-ico{color:var(--disk-tone);background:color-mix(in srgb,var(--disk-tone) 9%,var(--bg-card))}
+.ridge-live .main .rz-chat-pane .hero .ops-grid .ops-item:nth-child(4n+3) .ops-ico{color:var(--rz-orange);background:var(--ui-warn)}
+.ridge-live .main .rz-chat-pane .hero .ops-grid .ops-item:nth-child(4n+4) .ops-ico{color:var(--rz-green);background:var(--ui-ok)}
+.ridge-live .main .rz-chat-pane .hero .ops-item strong{font:610 14px/1.5 var(--font-sans)}
+.ridge-live .main .rz-chat-pane .hero .ops-item .scenario-detail{font-size:12.5px;line-height:1.5;color:var(--text-muted)}
+.ridge-live .main .rz-chat-pane .hero .ops-item:hover{background:var(--ui-tint);box-shadow:0 4px 15px #28519b0b;border-color:var(--accent-border)}
+.ridge-live .main .rz-chat-pane .hero .ops-item:hover strong{color:var(--accent)}
+.ridge-live .main .rz-chat-pane .hero .ops-item::after{content:"";position:absolute;right:19px;top:calc(50% - 3px);width:6px;height:6px;transform:rotate(45deg);border:solid var(--text-faint);border-width:1.5px 1.5px 0 0;opacity:.6}
+.ridge-live .main .rz-chat-pane .hero .ops-item :is(strong,.scenario-detail){padding-right:16px;overflow-wrap:anywhere}
+.ridge-live .main .diagnosis-workspace .rz-rail{gap:15px}
+.ridge-live .main .diagnosis-workspace .rz-rail .rz-card{border-radius:17px}
+.ridge-live .main .diagnosis-workspace .rz-rail .assistant-host{gap:9px;background:var(--bg-subtle);padding:12px;border-radius:12px}
+.ridge-live .main .diagnosis-workspace .rz-rail .assistant-host:hover{background:var(--bg-hover)}
+@media(max-width:1200px){
+  .ridge-live .main .rz-chat-pane .hero .ops-item{padding:13px;gap:4px 9px}
+  .ridge-live .main .rz-chat-pane .intro .intro-copy p{max-width:88%}
+}
+@media(max-width:620px){
+  .ridge-live .main .diagnosis-workspace .rz-chat-pane .hero{padding:12px}
+  .ridge-live .main .diagnosis-workspace .rz-chat-pane .hero-inner{gap:14px}
+  .ridge-live .main .diagnosis-workspace .rz-chat-pane .intro:not(:has(.intro-action)){padding:16px}
+  .ridge-live .main .rz-chat-pane .intro .intro-copy p{max-width:100%;font-size:13px}
+  .ridge-live .main .rz-chat-pane .intro .intro-head{gap:6px;flex-wrap:wrap}
+  .ridge-live .main .rz-chat-pane .hero .ops-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+  .ridge-live .main .rz-chat-pane .hero .ops-item{min-height:76px}
+  .ridge-live .main .rz-chat-pane .hero .preset-head{margin-bottom:10px}
+  .ridge-live .main .rz-chat-pane .hero .preset-actions{flex-wrap:wrap;justify-content:flex-start}
+  .ridge-live .main .diagnosis-workspace .hero .composer-input{min-height:82px;padding:13px 14px 8px;font-size:16px}
+}
+[data-motion=comfort] .ridge-live .main .rz-chat-pane .context-strip .signal-art{animation:trace-in .82s var(--ui-ease)}
+[data-motion=comfort] .rz-chat-grid .rz-rail{animation:context-slide .31s var(--ui-ease)}
+[data-motion=comfort] .ridge-live .main .diagnosis-workspace .ops-item{transition:scale .28s var(--ease-return),translate .26s var(--ui-ease),border-color .18s,box-shadow .2s}
+[data-motion=comfort] .ridge-live .main .diagnosis-workspace .ops-item:active{scale:.985;transition-duration:75ms}
+[data-motion=comfort] .ridge-live .main .rz-chat-pane .composer:focus-within{
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 11%,transparent),0 9px 26px #1c62db0e
+}
+[data-motion=comfort] .ridge-live .main .rz-chat-pane .hero .ops-item:hover{translate:0 -1px}
+[data-motion=comfort] :is(.diagnose-composer .composer-bar, .assistant-prefs, .settings-scope-switch) :is(button,.mic):not(:disabled) {
+  transition:scale 230ms var(--ease-return),background-color 130ms,color 130ms,box-shadow 160ms;
+}
+[data-motion=comfort] :is(.diagnose-composer .composer-bar, .assistant-prefs, .settings-scope-switch) :is(button,.mic):active:not(:disabled,[aria-disabled=true]) {
+  scale:.96;
+  transition-duration:65ms;
+}
+[data-motion=comfort] .diagnose-composer .composer-bar .send-btn:not(:disabled):active{scale:.9;transform:none}
+[data-motion=comfort] .diagnose-composer .search-chip[aria-pressed=true] svg{animation:mark-in .24s var(--ease-return)}
+[data-motion=comfort] .diagnose-composer .composer-bar .expert-trigger.on .trigger-caret{transition:transform .19s var(--ease-return)}
+[data-motion=comfort] .assistant-prefs .effort-labels button[aria-pressed=true]{animation:mark-in .19s var(--ui-ease)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero{background:var(--bg-card)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero-inner{gap:16px}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer{border-radius:14px;border-color:var(--border-strong);box-shadow:var(--rz-shadow)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .composer:focus-within{box-shadow:var(--focus-ring);border-color:var(--accent)}
+.ridge-live .main .diagnosis-workspace .rz-chat-pane .hero .ops-grid{gap:0 24px}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item{
+  border:0;border-radius:0;border-top:1px solid var(--border-faint);background:none;box-shadow:none;
+  padding:16px 8px;min-height:84px;gap:4px 12px;grid-template-columns:32px minmax(0,1fr)
+}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-grid .ops-item .ops-ico{
+ background:transparent;width:32px;height:32px;color:var(--text-secondary)
+}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item:is(:hover,:focus-visible){
+ background:var(--bg-hover);translate:none;transform:none
+}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item:is(:hover,:focus-visible) .ops-ico{color:var(--accent)}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .preset-head{margin:8px 0 12px}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item strong{font-weight:550}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item .scenario-detail{font-size:13px}
+.ridge-live .main .rz-chat-pane .hero .ops-item::after{right:12px}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .preset-actions{gap:12px}
+.ridge-live .main .rz-chat-pane .hero .ops-panel .release-shortcut{color:var(--text-secondary)}
+@media(max-width:620px){
+  .ridge-live .main .diagnosis-workspace .rz-chat-pane .hero-inner{gap:12px}
+  .ridge-live .main .rz-chat-pane .hero .ops-panel .ops-item{padding:12px 4px;min-height:70px}
+  .ridge-live .main .diagnosis-workspace .hero .composer-input{min-height:72px}
+}

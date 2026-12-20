@@ -1,0 +1,9 @@
+.ridge-live .main .memory-page .memory-masthead{border:0;box-shadow:none;background:none;border-radius:0;padding:0}
+.ridge-live .main .memory-page .memory-head{padding:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.ridge-live .memory-page .head-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ridge-live .main .memory-page :is(.empty-library,.dossier,.ledger,.memory-workspace .surface,.memory-index){border-radius:15px;border-color:var(--border);box-shadow:var(--rz-shadow)}
+.ridge-live .main .memory-page .empty-library{min-height:218px;align-items:center;justify-content:center;padding:26px;gap:18px}
+.ridge-live .main .memory-page .scope-pill{border:0;background:var(--accent-soft);border-radius:7px;font-size:12px}
+@media (max-width:767px){
+  .ridge-live .main .memory-page .empty-library{padding:18px;justify-content:flex-start}
+}

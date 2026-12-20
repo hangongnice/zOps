@@ -1,0 +1,100 @@
+/* 只改变呈现时序。点击、数据请求和键盘焦点不等待动画结束。 */
+.ridge-live .main{position:relative}
+.ridge-live .main>.workspace-flow-leave-active{
+  position:absolute!important;inset:var(--rz-bar) 0 0;
+  width:100%;height:auto;max-height:none;pointer-events:none!important;z-index:0;
+}
+[data-motion=comfort] .ridge-live .main>.workspace-flow-enter-active{
+  transition:transform 255ms var(--ui-ease),opacity 155ms ease-out;
+  z-index:1;will-change:opacity,transform
+}
+[data-motion=comfort] .ridge-live .main>.workspace-flow-leave-active{
+  transition:opacity 135ms ease-out,transform 175ms var(--ui-ease)
+}
+[data-motion=comfort] .workspace-flow-enter-from{opacity:.32;transform:translate3d(0,6px,0)}
+[data-motion=comfort] .workspace-flow-leave-to{opacity:0;transform:translate3d(0,-4px,0)}
+[data-motion=comfort] .ridge-live .main[data-quiet]>*{transition:none}
+.ridge-live #app-sidebar .rz-nav .rz-entry .selection-bed{
+  pointer-events:none;position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  background:var(--active-nav);opacity:0;
+}
+.ridge-live #app-sidebar .rz-nav .rz-entry>.rz-i:first-of-type{width:18px;height:18px;stroke-width:1.85}
+.ridge-live #app-sidebar .rz-nav .rz-entry:is([aria-current=page],.sel:not([aria-expanded=true])) {
+  box-shadow:none;
+  background:var(--nav-active);
+  color:var(--nav-ink)
+}
+.ridge-live #app-sidebar .rz-nav .rz-entry:is([aria-current=page],.sel:not([aria-expanded=true])) .selection-bed{
+  opacity:1;box-shadow:0 3px 8px #164cbd1c,inset 0 1px #ffffff20;
+}
+.ridge-live #app-sidebar .rz-nav .rz-entry:is([aria-current=page],.sel:not([aria-expanded=true])) :is(.rz-i,span,small){
+  color:white
+}
+[data-motion=comfort] .ridge-live #app-sidebar .rz-nav .rz-entry{
+ transition:color 160ms,background-color 160ms,box-shadow 160ms,scale .29s var(--ease-return)
+}
+[data-motion=comfort] .ridge-live #app-sidebar .rz-nav .rz-entry:active{scale:.97;transition-duration:75ms}
+[data-motion=comfort] .ridge-live #app-sidebar .rz-nav .fly-trigger>.rz-i:last-child{transition:transform .3s var(--ease-return)}
+[data-motion=comfort] .ridge-live #app-sidebar .rz-nav .rz-entry:is([aria-current=page],.sel:not([aria-expanded=true])) :is(.rz-i,span){
+ animation:nav-ink .23s var(--ui-ease)
+}
+@keyframes nav-ink{0%,10%{color:var(--nav-ink)}70%,100%{color:white}}
+[data-motion=comfort] .module-fly:not(.sheet){transform:translate3d(-6px,0,0) scale(.97);transition:opacity 145ms ease,transform 240ms var(--lift-ease)}
+[data-motion=comfort] .module-fly.sheet{transform:translate3d(0,38px,0);transition:opacity 190ms ease,transform 345ms var(--lift-ease)}
+[data-motion=comfort] .module-fly.ready{transform:none;opacity:1}
+[data-motion=comfort] .module-fly.ready .fly-row{animation:option-in .245s var(--ui-ease) backwards}
+[data-motion=comfort] .module-fly.ready .fly-row:nth-child(2){animation-delay:18ms}
+[data-motion=comfort] .module-fly.ready .fly-row:nth-child(3){animation-delay:36ms}
+[data-motion=comfort] .module-fly.ready .fly-row:nth-child(n+4){animation-delay:50ms}
+[data-motion=comfort] .module-fly.sheet-dismiss-leave-active{transition:opacity 125ms ease,transform 155ms ease-in;pointer-events:none}
+[data-motion=comfort] .module-fly.sheet-dismiss-leave-to{opacity:0;transform:translate3d(-5px,0,0) scale(.975)}
+[data-motion=comfort] .module-fly.sheet.sheet-dismiss-leave-to{transform:translateY(20px)}
+@keyframes option-in{from{opacity:.2;transform:translateY(5px)}}
+[data-motion=comfort] .module-fly .fly-icon{transition:transform .29s var(--ease-return),box-shadow .22s}
+[data-motion=comfort] .module-fly .fly-option:hover .fly-icon{transform:translateY(-1px) scale(1.045);box-shadow:0 3px 10px #164eb112}
+[data-motion=comfort] .fly-pin[aria-pressed=true] svg{animation:pin-snap .34s var(--ease-return)}
+@keyframes pin-snap{from{transform:rotate(-22deg) scale(.78)}}
+[data-motion=comfort] .expert-panel,[data-motion=comfort] .policy-panel{
+ animation:floating-in .265s var(--lift-ease);transform-origin:50% 84%
+}
+@keyframes floating-in{from{opacity:.08;transform:scale(.965) translateY(6px)}}
+[data-motion=comfort] .rz-trend .glide::before,[data-motion=comfort] .model-panel .glide::before{transition:transform .24s var(--ease-return)}
+@keyframes trace-in{0%{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes layer-arrive{from{opacity:.08}}
+@keyframes cursor-in{from{opacity:.15}}
+@keyframes horizon-enter{from{opacity:.55;transform:translateX(6px) scale(1.025)}}
+[data-motion=comfort] .signal-art>g[transform] circle:first-child{transform-box:fill-box;transform-origin:center;animation:ping-light 1.8s ease-out 1 both}
+@keyframes ping-light{0%{opacity:0;scale:.3}38%{opacity:.32}100%{opacity:.12;scale:1.3}}
+@keyframes mark-in{from{opacity:.25;transform:translateY(4px) rotate(-6deg) scale(.9)}}
+[data-motion=comfort] .host-ring svg circle[stroke-dasharray]{animation:gauge-appear .62s var(--ui-ease)}
+@keyframes gauge-appear{from{stroke-dasharray:0 100}}
+@keyframes context-slide{from{opacity:0;transform:translateX(12px)}}
+[data-motion=comfort] .sk-page :is(.el-switch__action,.el-radio-button__inner){transition-timing-function:var(--ease-return)}
+[data-motion=comfort] .rz-box[open]::backdrop{animation:backdrop-in 175ms ease}
+@keyframes backdrop-in{from{opacity:0}}
+[data-motion=comfort]::view-transition{pointer-events:none}
+[data-motion=comfort]::view-transition-new(root){animation:theme-wave .5s cubic-bezier(.28,.68,.24,1) both;mix-blend-mode:normal}
+[data-motion=comfort]::view-transition-old(root){animation:none;mix-blend-mode:normal}
+[data-motion=comfort]::view-transition-group(root){animation-duration:.5s}
+@keyframes theme-wave{
+ from{clip-path:circle(0 at var(--theme-origin,86% 5%))}
+ to{clip-path:circle(var(--theme-radius,150vmax) at var(--theme-origin,86% 5%))}
+}
+
+/* 只在真正采样、组件出现或手动操作时给出反馈，不持续跑背景循环。 */
+@keyframes dawn-wash{
+  0%{transform:translate3d(-45%,0,0);opacity:0}
+  32%{opacity:.62}
+  100%{transform:translate3d(64%,0,0);opacity:0}
+}
+[data-motion=comfort] .ridge-live .rz-ib:active:not(:disabled){scale:.9}
+[data-motion=comfort] .rz-alerts .rz-issue i,[data-motion=comfort] .rz-fleet .rz-state{transition:color .2s,background-color .2s}
+[data-motion=comfort] .ridge-live .main .rz-hero,[data-motion=comfort] .overview-workspace .metric-summary{transition:box-shadow .2s,border-color .2s,translate .24s var(--ui-ease)}
+[data-motion=comfort] .ridge-live .main .rz-ib[aria-label="刷新数据"]:disabled svg{animation:rotate-once .54s var(--ui-ease)}
+@keyframes rotate-once{to{transform:rotate(360deg)}}
+@media (pointer:coarse) {
+  [data-motion=comfort] .ridge-live .main .rz-chat-pane .hero .ops-item:hover,
+  [data-motion=comfort] .overview-workspace .status-trigger:hover .metric-summary{translate:none}
+}
+
+/* 快速点按可直接中断回弹，不拦截键盘或等待请求。 */
