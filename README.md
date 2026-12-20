@@ -1,0 +1,116 @@
+# zOps 智维 · AI 云服务器运维平台
+
+zOps 将 Linux 主机监控、远程终端、文件管理、故障诊断和变更审计整合到同一个工作台。运维人员可以从告警进入主机，结合资源指标和日志定位问题，再通过终端或运维工具处理，并回查操作记录。
+
+项目包含 Vue 3 网页端、Spring Boot 服务端和 Android 客户端，支持个人版与团队版。
+
+## 业务场景
+
+| 场景 | 在平台上如何处理 |
+| --- | --- |
+| 主机巡检 | 管理主机连接信息，查看 CPU、内存、磁盘使用情况，结合告警定位异常资源 |
+| 远程维护 | 通过 Web 终端登录授权主机，使用文件管理功能查看配置、传输文件、核对历史版本 |
+| 故障诊断 | 结合主机信息、日志与模型建议分析原因，核对证据后再执行操作 |
+| 应用维护 | 查看 Docker 容器状态，管理网站与应用发布，必要时回退到历史版本 |
+| 团队协作 | 根据团队和成员权限分配操作范围，处理审批、审计与交接事项 |
+| 移动值班 | 通过 Android 客户端查看主机、告警和待办，使用移动终端处理授权任务 |
+
+## 示例：排查 Linux 磁盘空间告警
+
+1. 从告警记录确认主机、挂载点、触发时间及阈值。核对近期是否发生部署或日志增长。
+2. 打开对应主机的终端，用 df -h 查看容量，用 df -i 检查 inode 使用情况。确认命令在目标主机执行。
+3. 对可疑目录限定范围统计占用，结合服务日志判断来源。需要 AI 分析时，只提供允许共享的日志片段。
+4. 根据影响范围确定处理方案。涉及删除、重启或配置变更时，先确认备份、审批和恢复条件。
+5. 复查挂载点、服务状态与告警变化。记录原因、处置结果和后续观察项，便于交接。
+
+## 项目结构
+
+| 路径 | 内容 |
+| --- | --- |
+| [server](server/) | Java 25、Spring Boot、JPA、Flyway，提供 API、权限校验、远程操作和审计 |
+| [web](web/) | Vue 3、TypeScript、Vite，提供管理界面与 Web 终端 |
+| [zops-mobile](zops-mobile/README.md) | Vue 3、Capacitor、Android，包含独立构建和登录说明 |
+| [数据库迁移](server/src/main/resources/db/migration/) | Flyway 基线及增量迁移，随服务端启动执行 |
+| [sql](sql/) | 历史建表和升级脚本，供版本核对与维护使用 |
+| [tools](tools/) | 本地双版本启动、构建及发布检查工具 |
+
+## 本地开发
+
+以下以 Windows PowerShell、个人版和独立空库为例。准备 JDK 25、MySQL 8.0、Node.js 22.12+ 和 pnpm。后端使用 Maven Wrapper。首次安装依赖需要访问相应软件仓库。
+
+### 1. 准备数据库和密钥
+
+在 MySQL 中创建独立的 utf8mb4 空库 zops_dev 和专用账号 zops_dev。为该账号授予此库内建表、修改结构和读写所需的权限。请勿使用生产库进行试运行。
+
+默认启用 Flyway。空库从 V117 完整基线开始，随后执行增量迁移。不要再把 sql 目录中的历史脚本全部导入同一个库。已有数据库升级前先备份并确认版本，尤其是没有 Flyway 历史表的旧库。
+
+在启动服务端的终端中准备以下环境变量。密钥使用相互独立的随机值，通过本机密钥管理工具注入，避免写入仓库和命令历史。
+
+| 变量 | 用途 |
+| --- | --- |
+| AIOPS_DB_PASSWORD | MySQL 专用账号密码 |
+| AIOPS_JWT_SECRET | 令牌签名密钥，至少 32 个随机字符 |
+| AIOPS_CREDENTIAL_KEY | 主机凭据加密密钥，建议使用 64 个十六进制字符。妥善备份，切换密钥会影响旧凭据解密 |
+| AIOPS_INITIAL_SETUP_TOKEN | 首次创建账号时使用，长度 32 至 256 个字符 |
+
+配置参考 [application.yaml](server/src/main/resources/application.yaml) 和[生产配置示例](server/application-prod.yaml.example)。示例文件不会自动加载。
+
+### 2. 启动服务端
+
+从项目根目录执行。下面的检查只报告缺失变量名，不打印密钥。
+
+~~~powershell
+foreach ($key in 'AIOPS_DB_PASSWORD','AIOPS_JWT_SECRET','AIOPS_CREDENTIAL_KEY','AIOPS_INITIAL_SETUP_TOKEN') {
+    if (![Environment]::GetEnvironmentVariable($key)) { throw "缺少 $key" }
+}
+$env:AIOPS_INSTANCE_EDITION = 'personal'
+$env:AIOPS_DB_URL = 'jdbc:mysql://127.0.0.1:3306/zops_dev?serverTimezone=Asia/Shanghai'
+$env:AIOPS_DB_USER = 'zops_dev'
+$env:SERVER_ADDRESS = '127.0.0.1'
+$env:SERVER_PORT = '48081'
+Set-Location server
+.\mvnw.cmd spring-boot:run
+~~~
+
+确认数据库迁移完成、服务监听 48081，再启动网页端。服务配置文件的默认端口为 48080，上面显式指定 48081 以匹配开发代理。
+
+### 3. 启动网页端
+
+在项目根目录打开第二个 PowerShell 窗口。
+
+~~~powershell
+Set-Location web
+pnpm install --frozen-lockfile
+$env:ZOPS_BACKEND_PORT = '48081'
+pnpm dev
+~~~
+
+访问 http://127.0.0.1:5174 。首次使用时按页面提示输入初始化令牌并创建账号。已有账号直接登录。先添加一台获授权的测试主机，检查主机状态、终端连接和审计记录，再接入其他资产。
+
+### 4. 可选组件
+
+- **团队版**：实例模式使用 enterprise，个人版和团队版应分别配置数据库与运行目录。[Windows 启动器](tools/local.py) 使用 48081 和 48082 区分两个实例，依赖本机配置及已构建的 JAR。
+- **AI 诊断**：在模型设置中配置服务地址、模型及凭据。使用外部服务前确认日志、主机信息与命令回显的共享范围。
+- **Android**：按[移动端说明](zops-mobile/README.md)构建并配置可达的服务地址。手机上的 127.0.0.1 指向手机本身。使用可信的 HTTPS 地址连接远程服务。
+
+## 测试与构建
+
+分别在对应子目录执行。服务端测试请使用隔离环境，并按测试要求准备数据库等依赖。
+
+| 目录 | 命令 | 检查内容 |
+| --- | --- | --- |
+| server | .\mvnw.cmd test | 后端测试 |
+| web | pnpm typecheck | TypeScript 与 Vue 类型检查 |
+| web | pnpm test | Vitest 测试 |
+| web | pnpm build | 类型检查及前端生产构建 |
+
+## 常见问题
+
+- **网页能打开，接口返回 502**：核对服务端实际端口与 ZOPS_BACKEND_PORT。修改代理环境变量后重启 Vite。
+- **登录正常但终端连接失败**：检查主机授权、SSH 连通性、凭据和反向代理的 WebSocket 转发。
+- **初始化失败**：检查令牌长度、实例模式及数据库是否已有账号。不要通过清空数据库重置账号。
+- **升级后无法读取主机凭据**：先确认实例使用的是原有凭据密钥，再检查数据库和备份版本。
+
+## 使用边界
+
+终端输入、文件覆盖、审批和发布都可能直接改变目标主机。建议以最小权限接入测试资产，保留独立备份，并在变更后验证业务状态。不要提交真实密钥、主机清单、终端录像或生产日志。
