@@ -4,6 +4,18 @@ zOps 将 Linux 主机监控、远程终端、文件管理、故障诊断和变�
 
 项目包含 Vue 3 网页端、Spring Boot 服务端和 Android 客户端，支持个人版与团队版。
 
+## 界面预览
+
+[![Linux 主机列表与 CPU、内存、磁盘使用率](docs/screenshots/hosts.png)](docs/screenshots/hosts.png)
+
+**Linux 主机列表与 CPU、内存、磁盘使用率**
+
+| 运维记忆库 · 查看故障与处理经验 | 快速上手 · 添加首台主机 |
+| :---: | :---: |
+| [![运维记忆库 · 查看故障与处理经验](docs/screenshots/memory.png)](docs/screenshots/memory.png) | [![快速上手 · 添加首台主机](docs/screenshots/welcome.png)](docs/screenshots/welcome.png) |
+
+> 截图来自本地运行的项目界面，使用模拟数据。点击图片可查看原图。
+
 ## 业务场景
 
 | 场景 | 在平台上如何处理 |
