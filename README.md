@@ -6,15 +6,26 @@ zOps 将 Linux 主机监控、远程终端、文件管理、故障诊断和变�
 
 ## 界面预览
 
-[![Linux 主机列表与 CPU、内存、磁盘使用率](docs/screenshots/hosts.png)](docs/screenshots/hosts.png)
+### AI 运维助手 · 排查磁盘告警
 
-**Linux 主机列表与 CPU、内存、磁盘使用率**
+> web-01 的磁盘使用率超过 90%，帮我定位原因。只做检查，不要删除文件。
 
-| 运维记忆库 · 查看故障与处理经验 | 快速上手 · 添加首台主机 |
+助手先核对根分区容量，再查看各日志目录的占用。展开执行记录，可以对照命令输出和诊断建议。这个例子中，Nginx 日志占用了 38 GB，下一步需要核对日志增长速度和轮转记录。
+
+[![AI 运维助手排查磁盘告警，展示只读命令、执行结果、诊断建议与当前主机指标](docs/screenshots/ai-assistant.png)](docs/screenshots/ai-assistant.png)
+
+| 主机监控 · 查看资源使用率 | 运维记忆库 · 回顾故障与处理经验 |
 | :---: | :---: |
-| [![运维记忆库 · 查看故障与处理经验](docs/screenshots/memory.png)](docs/screenshots/memory.png) | [![快速上手 · 添加首台主机](docs/screenshots/welcome.png)](docs/screenshots/welcome.png) |
+| [![Linux 主机监控](docs/screenshots/hosts.png)](docs/screenshots/hosts.png) | [![运维记忆库](docs/screenshots/memory.png)](docs/screenshots/memory.png) |
 
-> 截图来自本地运行的项目界面，使用模拟数据。点击图片可查看原图。
+<details>
+<summary>快速上手 · 添加首台主机</summary>
+
+[![添加首台主机](docs/screenshots/welcome.png)](docs/screenshots/welcome.png)
+
+</details>
+
+> 截图来自本地运行的项目界面，主机指标、助手对话与命令回显均为模拟数据。点击图片可查看原图。
 
 ## 业务场景
 
