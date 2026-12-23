@@ -11,6 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * 受控写操作的执行通道。
@@ -27,7 +29,7 @@ import org.springframework.stereotype.Service;
  * <ol>
  *   <li><b>命令只能由服务端拼</b>。调用方传的是结构化的参数（名字、端口、路径），
  *       不是一段 shell；本类负责把它们拼成命令，并在拼之前校验。</li>
- *   <li><b>所有执行都落审计</b>。成功、失败、超时都记，命令原文脱敏后入库。</li>
+ *   <li><b>每次执行都尝试记录审计</b>。审计写入失败单独报告，避免重复执行。</li>
  *   <li><b>标记归属</b>。平台创建的资源（站点配置、共享目录、SSH 片段…）都带
  *       {@link #MARKER} 标记，删除时只认带标记的，和防火墙那条 {@code aiops-managed}
  *       规则同一套思路：平台只动自己建的。</li>
@@ -47,6 +49,10 @@ public class ManagedExecutor {
     private final SshExecutor ssh;
     private final SshReadGate gate;
     private final AuditQueryService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.aiops.notice.NoticeService notices;
+    public static final ScopedValue<java.util.concurrent.atomic.AtomicBoolean> AUDIT_FAILED = ScopedValue.newInstance();
 
     /**
      * 部署授权检查。
@@ -268,8 +274,7 @@ public class ManagedExecutor {
                 audit.recordForHost(h, operator, auditSummary(kind, sensitive ? "<敏感命令>" : command), source, ok, AuditQueryService.sanitize(reason),
                     r == null ? null : r.exitCode(), null, null, ms);
             } catch (RuntimeException ex) {
-                // 审计失败不改变执行结果：命令已经跑完了，这里再抛只会让人以为没执行
-                log.warn("写入审计失败 host={} kind={}: {}", h.getId(), kind, ex.toString());
+                reportAuditFailure(h.getId(), operator, source, ok, ex);
             }
 
             if (r == null) {
@@ -300,7 +305,7 @@ public class ManagedExecutor {
                     r == null ? "连接主机失败" : null,
                     r == null ? null : r.exitCode(), null, null, ms);
             } catch (RuntimeException ex) {
-                log.warn("写入审计失败 host={} kind={}: {}", h.getId(), kind, ex.toString());
+                reportAuditFailure(h.getId(), operator, source, r != null && r.isSuccess(), ex);
             }
             return r == null || r.stdout() == null ? "" : r.stdout();
         }
@@ -311,6 +316,23 @@ public class ManagedExecutor {
         Host h = hostService.require(hostId);
         hostService.assertCanUse(h, operator);
         return h;
+    }
+
+    private void reportAuditFailure(Long hostId, String operator, String source, boolean ok, RuntimeException cause) {
+        // 命令已经下发，不能把审计故障转换成可重试的执行错误。
+        log.error("托管操作审计未确认 host={} source={} commandOk={} type={}",
+            hostId, source, ok, cause.getClass().getSimpleName());
+        if (AUDIT_FAILED.isBound()) AUDIT_FAILED.get().set(true);
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes request
+                && request.getResponse() != null && !request.getResponse().isCommitted()) {
+            request.getResponse().setHeader("X-ZOps-Audit", "unconfirmed");
+        } else if (notices != null) {
+            try {
+                notices.notifyAuditFailure(operator, hostId, ok);
+            } catch (RuntimeException failure) {
+                log.error("审计异常通知未送达 host={} type={}", hostId, failure.getClass().getSimpleName());
+            }
+        }
     }
 
     private static boolean blank(String s) {

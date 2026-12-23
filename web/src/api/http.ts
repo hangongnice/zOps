@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { ElMessage } from 'element-plus'
 import { preserveIds } from '@/utils/entityId'
 import { useAuthStore } from '@/stores/auth'
 import { workspaceBase, workspacePath } from '@/utils/workspace'
@@ -90,8 +91,15 @@ export function toErrorText(e: unknown, fallback = '操作失败，请稍后重�
   return raw
 }
 
+function warnIfAuditMissing(response?: { headers?: Record<string, unknown> }) {
+  if (response?.headers?.['x-zops-audit'] === 'unconfirmed') {
+    ElMessage.warning({ message: '审计记录未确认写入。请核对远端执行结果，避免重复操作。', duration: 0, showClose: true, grouping: true })
+  }
+}
+
 http.interceptors.response.use(
   (res) => {
+    warnIfAuditMissing(res)
     const body = res.data
 
     if (body && typeof body.code === 'number' && body.code === 401
@@ -101,6 +109,7 @@ http.interceptors.response.use(
     return body
   },
   async (error) => {
+    warnIfAuditMissing(error?.response)
     // 只对 GET 做一次带抖动的重试：GET 是幂等的，网络抖一下就失败太脆；
     // 写操作/模型调用绝不能重试 —— 会重复执行、双倍计费（评审 §4）。
     const cfg = error?.config as (Record<string, unknown> & { method?: string }) | undefined

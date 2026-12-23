@@ -1,6 +1,7 @@
 package com.aiops.k8s;
 
 import com.aiops.common.BizException;
+import com.aiops.managed.ManagedExecutor;
 import com.aiops.config.DistributedLeaseService;
 import com.aiops.config.DistributedLeaseService.LeaseHandle;
 import com.aiops.config.SystemConfigService;
@@ -97,7 +98,14 @@ class K3sWorker {
         return new Step(j, n, server, dispatch);
     }
 
+    private static final String AUDIT_WARNING = "【审计未确认】";
+
     void advance(String id, LeaseHandle lease) {
+        ScopedValue.where(ManagedExecutor.AUDIT_FAILED, new java.util.concurrent.atomic.AtomicBoolean())
+            .run(() -> advanceStep(id, lease));
+    }
+
+    private void advanceStep(String id, LeaseHandle lease) {
         var s = commit(lease, () -> next(id));
         if (s == null) return;
         String nextState;
@@ -145,7 +153,9 @@ class K3sWorker {
             jobs.lock(id).orElseThrow();
             var n = nodes.findById(s.node.id).orElseThrow();
             if (n.attempts == s.node.attempts && ACTIVE.contains(n.state)) {
-                mark(n, state, message);
+                boolean warn = ManagedExecutor.AUDIT_FAILED.get().get()
+                    || (n.message != null && n.message.startsWith(AUDIT_WARNING));
+                mark(n, state, warn ? AUDIT_WARNING + message : message);
                 if (s.job.networkVersion != null) {
                     n.networkState = switch (state) {
                         case "READY" -> "NODE_READY";

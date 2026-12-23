@@ -102,6 +102,22 @@ class K3sInstallWorkflowTest {
         return service.get(plan.requestId(), actor).nodes().stream().filter(n -> n.hostId() == host).findFirst().orElseThrow().state();
     }
 
+    @Test void missingAuditStaysVisibleAfterSuccessfulVerification() {
+        assertThat(service.precheck(plan, actor).ready()).isTrue();
+        var job = service.create(plan, actor);
+        when(remote.observe(any(), any(), anyString())).thenReturn("UNOWNED", "ACTIVE");
+        when(remote.ready(any(), any(), any(), anyString())).thenReturn(true);
+        doAnswer(call -> { ManagedExecutor.AUDIT_FAILED.get().set(true); return null; })
+            .when(remote).install(any(), any(), any(), anyString());
+        worker.advance(job.id(), null);
+        assertThat(state(71)).isEqualTo("VERIFYING");
+        worker.advance(job.id(), null);
+        assertThat(state(71)).isEqualTo("READY");
+        assertThat(service.get(job.id(), actor).nodes().stream().filter(n -> n.hostId()==71).findFirst().orElseThrow()
+            .message()).contains("审计未确认");
+        verify(remote).install(any(), any(), any(), anyString());
+    }
+
     @Test void oneControlPlaneFirstThenRecoverUncertainWorkerWithoutReinstalling() {
         assertThat(service.precheck(plan, actor).ready()).isTrue();
         var job = service.create(plan, actor);

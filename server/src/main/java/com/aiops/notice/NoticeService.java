@@ -138,6 +138,13 @@ public class NoticeService {
         push(userId, title, com.aiops.common.HtmlEscape.text(content), type);
     }
 
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void notifyAuditFailure(String operator, Long hostId, boolean commandOk) {
+        userRepo.findByUsername(operator).ifPresent(user -> pushText(user.getId(), "托管操作审计未确认",
+            "主机 #" + hostId + (commandOk ? " 的命令返回成功" : " 的命令未返回成功")
+                + "，审计记录未确认写入。请核对主机状态和服务日志，避免重复执行。", "AUDIT_WARNING"));
+    }
+
     /** 给所有管理员发一条纯文本通知。 */
     @Transactional
     public void pushTextToAdmins(String title, String content, String type) {
