@@ -126,7 +126,7 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
         ScheduledFuture<?> durationTask;
         final Object recordingLock = new Object();
         TerminalRecordingService.Recorder recorder;
-        String recordingState = "off";
+        volatile String recordingState = "off";
         final SshExecutor.ExecCancellation execution = new SshExecutor.ExecCancellation();
         final java.util.concurrent.ThreadPoolExecutor commands = new java.util.concurrent.ThreadPoolExecutor(
                 0, 1, 20, TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(256),
@@ -243,12 +243,13 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
         if (password == null) {
             throw new IllegalStateException("这台主机没有可用的登录口令");
         }
+        startRecording(s);
+        if (s.closed || stopIfRecordingLost(s)) return;
         SshExecutor.Shell shell = ssh.openShell(host, password, s.cols, s.rows);
         s.shell = shell;
         if (s.closed) { shell.close(); s.shell = null; return; }
         audit.recordForHost(host, s.username, "[终端] 打开交互式终端（不做逐条拦截）",
             CommandAudit.SOURCE_MANUAL, true, null, null, null, null, 0);
-        startRecording(s);
         if (s.closed) return;
         send(s, Map.of("type", "ready", "hostName", host.getName(), "mode", "interactive", "recording", s.recordingState));
 
@@ -316,6 +317,7 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
                         notifyRecordingState(s);
                     }
                 }
+                if (stopIfRecordingLost(s)) return;
                 if (s.shell != null) {
                     s.shell.resize(cols, rows);
                 }
@@ -414,7 +416,7 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
 
     void handleRawInput(ShellSession s, String data, String line) throws IOException {
         SshExecutor.Shell shell = s.shell;
-        if (shell == null || data == null || data.isEmpty()) {
+        if (s.closed || shell == null || data == null || data.isEmpty() || stopIfRecordingLost(s)) {
             return;
         }
         synchronized (s) {
@@ -652,7 +654,10 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void startRecording(ShellSession s) {
-        if (recording == null) return;
+        if (recording == null) {
+            if (config != null && config.fortressRecording()) s.recordingState = "failed";
+            return;
+        }
         TerminalRecordingService.Recorder recorder;
         try {
             recorder = recording.start(s.ws.getId(), s.username, s.hostId, s.hostName,
@@ -671,6 +676,14 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    private boolean stopIfRecordingLost(ShellSession s) {
+        if (!"interactive".equals(s.mode)) return false;
+        String state = s.recordingState;
+        if (!"failed".equals(state) && !"truncated".equals(state)) return false;
+        closeSession(s, "failed".equals(state) ? "录像写入失败，已停止交互终端" : "录像已达容量上限，已停止交互终端");
+        return true;
+    }
+
     private void notifyRecordingState(ShellSession s) {
         String state = s.recorder.state();
         if (!state.equals(s.recordingState)) {
@@ -686,7 +699,7 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
                 notifyRecordingState(s);
             }
         }
-        send(s, Map.of("type", "output", "data", text));
+        if (!stopIfRecordingLost(s)) send(s, Map.of("type", "output", "data", text));
     }
 
     /** 用户在终端里取消了危险命令：留一条「操作者拒绝」的审计。 */

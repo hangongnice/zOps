@@ -194,8 +194,8 @@ final class DeployPolicy {
 
     /**
      * 个人版「全自动完全放行」模式下的最宽松判定：
-     * 放开 reboot/shutdown、命令替换、heredoc、未知脚本与普通/危险变更，
-     * 仅保留最极端的毁盘与整机不可逆破坏拦截（删系统根目录/系统关键目录、磁盘格式化/写块设备、kill PID≤1）。
+     * 允许日常部署变更与 shell 脚本，非 shell 解释器必须能检查内联内容。
+     * 保留关键路径与不可逆操作拦截（删系统根目录/系统关键目录、磁盘格式化/写块设备、kill PID≤1）。
      */
     static GuardDecision decidePersonalFullAuto(String command) {
         return decidePersonalFullAuto(command, 0);
@@ -206,7 +206,7 @@ final class DeployPolicy {
             return GuardDecision.hardBlock("命令为空");
         }
         if (depth >= MAX_SCRIPT_DEPTH) {
-            return GuardDecision.dangerous("个人版全自动完全放行：变更操作");
+            return GuardDecision.hardBlock("脚本嵌套过深，无法核验内容，请拆分后再执行");
         }
         String ungrouped = CommandGuard.stripGrouping(command);
         if (ungrouped != null) {
@@ -305,6 +305,16 @@ final class DeployPolicy {
                 }
             }
             return null;
+        }
+
+        if (NON_SHELL_INTERPRETERS.contains(head)) {
+            String inline = inlineScript(argv, head);
+            if (inline == null || inline.isBlank()) {
+                return GuardDecision.hardBlock("无法核验解释器的执行内容，请切换至人工确认模式");
+            }
+            if (mentionsSystemPath(inline)) {
+                return GuardDecision.hardBlock("内联脚本涉及系统关键路径或设备，不允许执行");
+            }
         }
 
         // 内联 shell 脚本递归检查极端毁盘操作

@@ -130,6 +130,39 @@ class TerminalWebSocketRecordingTest {
         handler.shutdown();
     }
 
+    @Test void failedRecordingRefusesInteractiveBeforeOpeningShell(@TempDir Path dir) throws Exception {
+        setup(dir, true, "interactive");
+        Files.writeString(dir.resolve(java.time.LocalDate.now().toString()), "not a directory");
+        handler.afterConnectionEstablished(ws);
+        var messages = org.mockito.ArgumentCaptor.forClass(TextMessage.class);
+        verify(ws, atLeastOnce()).sendMessage(messages.capture());
+        assertTrue(messages.getAllValues().stream().noneMatch(m -> m.getPayload().contains("\"ready\"")));
+        assertTrue(messages.getAllValues().stream().anyMatch(m -> m.getPayload().contains("录像写入失败")));
+        verify(ssh, never()).openShell(any(), anyString(), anyInt(), anyInt());
+        handler.shutdown();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"failed", "truncated"})
+    void interactiveStopsWhenRecordingIsLost(String state, @TempDir Path dir) throws Exception {
+        var recording = setup(dir, true, "interactive");
+        var crypto = mock(com.aiops.security.SecurityService.class);
+        if ("failed".equals(state)) {
+            when(crypto.encrypt(anyString())).thenReturn("header").thenThrow(new IllegalStateException("disk full"));
+            recording.setCrypto(crypto);
+        } else {
+            org.springframework.test.util.ReflectionTestUtils.setField(recording, "maxBytes", 1L);
+        }
+        var shell = mock(SshExecutor.Shell.class);
+        when(shell.in()).thenReturn(new java.io.ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)));
+        when(ssh.openShell(any(), anyString(), anyInt(), anyInt())).thenReturn(shell);
+        handler.afterConnectionEstablished(ws);
+        verify(shell, timeout(3000)).close();
+        verify(ws, timeout(3000)).sendMessage(argThat(m -> m.getPayload().toString().contains("已停止交互终端")));
+        verify(ws).sendMessage(argThat(m -> m.getPayload().toString().contains("\"state\":\"" + state + "\"")));
+        handler.shutdown();
+    }
+
     @Test void interactiveOutputAndAdminCloseAreRecorded(@TempDir Path dir) throws Exception {
         var recording = setup(dir, true, "interactive");
         var in = new PipedInputStream();

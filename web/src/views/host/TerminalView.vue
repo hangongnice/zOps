@@ -121,7 +121,7 @@ const recordingStatus = ref<Record<number, string>>({})
 const sessionModes = ref<Record<number, 'interactive' | 'guarded'>>({})
 const confirmations = ref<Record<number, { hostId: number; command: string; reason: string }>>({})
 const pendingConfirm = computed(() => activeId.value == null ? undefined : confirmations.value[activeId.value])
-const currentSessionGuarded = computed(() => activeId.value != null && sessionModes.value[activeId.value] === 'guarded')
+const currentMode = computed(() => activeId.value == null ? undefined : sessionModes.value[activeId.value])
 const currentRecordingLabel = computed(() => {
   if (activeId.value == null || !status.value[activeId.value]) return ''
   const state = recordingStatus.value[activeId.value]
@@ -429,6 +429,10 @@ function startSession(h: Host, el: HTMLElement, ticket: string, connectMode: Run
       rt.mode = actualMode
       sessionModes.value[h.id] = actualMode
       recordingStatus.value[h.id] = String(msg.recording ?? 'off')
+      if (actualMode === 'interactive') {
+        term.write('交互终端直接连接远端 Shell，仅记录会话开关，不逐条拦截或审计命令。' +
+          (msg.recording === 'recording' ? '正在录制终端输出。' : '当前未录制。') + '\r\n')
+      }
       if (activeId.value === h.id && !pickerOpen.value) focusTab(h.id)
     } else if (msg.type === 'recording') {
       recordingStatus.value[h.id] = String(msg.state ?? 'failed')
@@ -904,7 +908,8 @@ onBeforeUnmount(() => {
           <span v-if="!tabs.length" class="term-bar-empty">尚未建立会话</span>
         </div>
 
-        <span v-if="currentSessionGuarded" class="term-guarded-badge" role="status" title="团队共享主机普通成员仅限受控命令模式：每条命令经安全护栏与审计校验">受控终端</span>
+        <span v-if="currentMode === 'guarded'" class="term-guarded-badge" role="status" title="逐条检查命令风险，并记录审计结果">受控终端</span>
+        <span v-else-if="currentMode === 'interactive'" class="term-guarded-badge" role="status" title="仅记录会话开关，不逐条拦截或审计命令">交互终端</span>
         <span v-if="currentRecordingLabel" class="term-rec" role="status"><i aria-hidden="true" />{{ currentRecordingLabel }}</span>
         <button v-if="tabs.length > 1" class="layout-toggle" :aria-pressed="tiled" @click="singlePane = tiled">
           <RIcon :name="tiled ? 'monitor' : 'grid-2x2'" :size="15" />{{ tiled ? '单窗' : '平铺' }}

@@ -172,7 +172,7 @@ public class TerminalRecordingService {
         String rel = LocalDate.now() + "/" + safeId + ".jsonl";
         Path file = baseDir.resolve(rel).normalize();
         if (!file.startsWith(baseDir)) {
-            return disabledRecorder();
+            return failedRecorder();
         }
 
         TerminalRecording row = new TerminalRecording();

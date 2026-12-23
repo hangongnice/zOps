@@ -285,6 +285,8 @@ describe('批量终端页', () => {
     second.onmessage?.({ data: JSON.stringify({ type: 'ready', recording: 'off' }) })
     await nextTick()
     expect(wrapper.text()).not.toContain('录制中')
+    expect(wrapper.get('.term-guarded-badge').text()).toBe('交互终端')
+    expect(wrapper.get('.term-guarded-badge').attributes('title')).toContain('不逐条拦截')
     await wrapper.findAll('.term-tab')[0].trigger('click')
     expect(wrapper.text()).toContain('录制中')
     first.onmessage?.({ data: JSON.stringify({ type: 'recording', state: 'failed' }) })

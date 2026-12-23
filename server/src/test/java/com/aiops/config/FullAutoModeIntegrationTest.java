@@ -112,6 +112,18 @@ class FullAutoModeIntegrationTest {
     }
 
     @Test
+    void personalFullAutoRequiresInspectableScriptsAndRejectsProtectedPaths() {
+        when(config.personalMode()).thenReturn(true);
+        enableFileVersionProtection();
+        for (String cmd : List.of("python3 -c \"print('/dev/sda')\"", "node -e \"console.log('/etc/hosts')\"",
+                "python3 /opt/app/job.py", "perl", "php -r", "ruby -e \"puts '/boot'\"")) {
+            assertTrue(tool.run(Map.of("command", cmd), deployCtx).isHardBlocked(), cmd);
+        }
+        verify(ssh, never()).exec(any(), any(), any(), anyInt());
+        assertEquals(0, tool.run(Map.of("command", "python3 -c 'print(42)'"), deployCtx).getExitCode());
+    }
+
+    @Test
     void personalFullAuto_stillBlocksExtremeDiskWipeAndUserDenyRule() {
         when(config.personalMode()).thenReturn(true);
         when(config.all()).thenReturn(Map.of(CommandGuard.KEY_DENY, "custom-forbidden *"));
