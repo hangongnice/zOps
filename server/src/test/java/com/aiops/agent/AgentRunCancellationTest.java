@@ -26,6 +26,32 @@ class AgentRunCancellationTest {
         mock(TaskExecutor.class), new AppProperties.Agent(), mock(UserRepositories.UserRepo.class),
         mock(HostService.class), null, null, null, streams);
 
+    @Test void gatewayFirstTurnCanStopBeforeFirstModelCall() {
+        var owner = new com.aiops.user.SysUser();
+        owner.setId(1L); owner.setUsername("alice"); owner.setStatus(1);
+        var users = mock(UserRepositories.UserRepo.class);
+        when(users.findByUsername("alice")).thenReturn(java.util.Optional.of(owner));
+        var loop = mock(AgentLoop.class);
+        var runner = new AgentRunService(loop, sessions, mock(TaskExecutor.class), new AppProperties.Agent(),
+            users, mock(HostService.class), null, null, null, streams);
+        var session = new AgentSession();
+        session.setId(88L);
+        when(sessions.create("alice", null, null, "first", TaskMode.DIAGNOSE, "SOLO")).thenReturn(session);
+        var result = runner.runGatewayTurn(new AgentRunService.GatewayTurnRequest(
+            "alice", null, null, null, TaskMode.DIAGNOSE, "first", "hello", List.of(), "", 120,
+            null, null, id -> {
+                assertTrue(runner.isRunning(id));
+                runner.cancel(id);
+            }));
+        assertTrue(result.cancelled());
+        assertFalse(runner.isRunning(88L));
+        var invalid = runner.runGatewayTurn(new AgentRunService.GatewayTurnRequest(
+            "alice", null, null, null, TaskMode.DIAGNOSE, "image", "photo", List.of(""), "", 120,
+            null, null, id -> fail("无效图片不应启动会话")));
+        assertTrue(invalid.answer().contains("图片内容为空"));
+        verifyNoInteractions(loop);
+    }
+
     @SuppressWarnings("unchecked")
     private <T> Map<Long, T> map(String name) throws Exception {
         var field = AgentRunService.class.getDeclaredField(name);

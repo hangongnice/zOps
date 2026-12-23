@@ -108,12 +108,10 @@ public class GatewayAgentBridge {
             hint,
             120,
             progressListener,
-            approvalNotifier
+            approvalNotifier,
+            id -> threadService.bindSession(account.id(), account.generation(), msg.sender, msg.thread, id)
         ));
 
-        if (result.sessionId() != null && !result.sessionId().equals(thread.agentSessionId)) {
-            threadService.bindSession(account.id(), account.generation(), msg.sender, msg.thread, result.sessionId());
-        }
         if (result.cancelled()) {
             return "本次排查已中止。";
         }

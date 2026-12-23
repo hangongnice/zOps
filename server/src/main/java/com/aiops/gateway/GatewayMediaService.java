@@ -3,6 +3,7 @@ package com.aiops.gateway;
 import com.aiops.common.BizException;
 import com.aiops.llm.LlmConfigService;
 import com.aiops.user.SysUser;
+import org.jitsi.impl.neomedia.codec.audio.silk.WeixinSilk;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,14 +95,15 @@ public class GatewayMediaService {
                 case "feishu_image" -> handleFeishuImage(account, inboundId, rawText, root.path("imageKey").asText(""));
                 case "feishu_audio" -> handleFeishuAudio(account, owner, inboundId, root.path("fileKey").asText(""));
                 case "qq_attachments" -> handleQqAttachments(owner, rawText, root.path("items"));
-                case "weixin_image" -> handleExternalImage("weixin", rawText, root.path("url").asText(""));
-                case "weixin_audio" -> handleExternalAudio("weixin", owner, root.path("url").asText(""), "weixin-voice.wav");
+                case "weixin_media" -> handleWeixin(owner, rawText, root.path("items"));
+                // 兼容升级前已经入队的单个附件。
+                case "weixin_image", "weixin_audio" -> handleWeixin(owner, rawText, json.createArrayNode().add(root));
                 default -> new Prepared(rawText, List.of(), null);
             };
         } catch (BizException e) {
             return new Prepared(rawText, List.of(), e.getMessage());
         } catch (Exception e) {
-            log.warn("处理消息网关媒体失败 provider={}：{}", account.provider(), e.getMessage());
+            log.warn("处理消息网关媒体失败 provider={}：{}", account.provider(), e.getClass().getSimpleName());
             return new Prepared(rawText, List.of(), "媒体文件读取失败，请改发文字或在 Web 端上传附件。");
         }
     }
@@ -182,26 +184,57 @@ public class GatewayMediaService {
         return new Prepared(textBuilder.toString(), images, null);
     }
 
-    private Prepared handleExternalImage(String provider, String rawText, String url) throws Exception {
-        URI uri = parseTrustedMediaUri(provider, url);
-        if (uri == null) return new Prepared(null, List.of(), "图片地址不在受信任的官方媒体域内，已拒绝下载。");
-        byte[] bytes = downloader.fetch(uri, Map.of(), MAX_IMAGE_BYTES);
-        String dataUrl = toValidatedImageDataUrl(bytes);
-        if (dataUrl == null) return new Prepared(null, List.of(), "不支持的图片格式（仅支持 PNG / JPG / WebP / GIF）。");
-        String prompt = (rawText == null || rawText.isBlank() || "[多媒体消息]".equals(rawText))
-            ? "请分析这张截图/图片中的报错或系统状态，并给出排查建议。" : rawText;
-        return new Prepared(prompt, List.of(dataUrl), null);
+    private Prepared handleWeixin(SysUser owner, String rawText, JsonNode files) throws Exception {
+        String text = rawText == null || "[多媒体消息]".equals(rawText) || "[语音消息]".equals(rawText)
+            ? "" : rawText.strip();
+        if (!files.isArray() || files.isEmpty() || files.size() > 4)
+            return new Prepared(null, List.of(), "请一次发送一条语音或最多四张图片。");
+        List<String> images = new ArrayList<>();
+        for (var file : files) {
+            if ("weixin_image".equals(file.path("kind").asText(""))) {
+                String image = toValidatedImageDataUrl(downloadWeixin(file, MAX_IMAGE_BYTES));
+                if (image == null) return new Prepared(null, List.of(), "图片无法识别，请改发 PNG、JPG、WebP 或 GIF。");
+                images.add(image);
+            } else {
+                if (files.size() != 1) return new Prepared(null, List.of(), "语音请单独发送。");
+                String transcript = file.path("transcript").asText("").strip();
+                if (transcript.isEmpty()) {
+                    if (!llmConfig.isSpeechEnabled(owner.getId()))
+                        return new Prepared(null, List.of(), "微信没有附带转写，请开启「模型设置 → 语音输入」或改发文字。");
+                    byte[] audio = downloadWeixin(file, MAX_AUDIO_BYTES);
+                    if (WeixinSilk.matches(audio)) audio = WeixinSilk.toWave(audio);
+                    transcript = llmConfig.transcribeAudioForUser(owner.getId(), audio, "weixin-voice.wav");
+                }
+                if (transcript == null || transcript.isBlank())
+                    return new Prepared(null, List.of(), "没有识别到语音，请改发文字。");
+                text = text.isEmpty() ? transcript.strip() : text + "\n" + transcript.strip();
+            }
+        }
+        // 转写和图片说明不能代替显式的审批、模式切换等控制指令。
+        if (text.startsWith("/")) return new Prepared(null, List.of(), "斜杠指令请单独发送文字。");
+        if (text.length() > 6000) return new Prepared(null, List.of(), "文字过长，请分段发送。");
+        if (text.isEmpty()) text = "请分析这张截图/图片中的报错或系统状态，并给出排查建议。";
+        return new Prepared(text, images, null);
     }
 
-    private Prepared handleExternalAudio(String provider, SysUser owner, String url, String filename) throws Exception {
-        if (!llmConfig.isSpeechEnabled(owner.getId())) {
-            return new Prepared(null, List.of(), "收到语音消息，请先在 Web 端「模型设置 → 语音输入」开启语音识别。");
+    private byte[] downloadWeixin(JsonNode file, long limit) throws Exception {
+        URI uri = parseTrustedMediaUri("weixin", file.path("url").asText(""));
+        if (uri == null) throw new BizException(400, "微信媒体地址无效，请重新发送或改发文字。");
+        String hex = file.path("imageKey").asText("");
+        String encoded = file.path("mediaKey").asText("");
+        byte[] bytes = downloader.fetch(uri, Map.of(), limit + 16);
+        if (!hex.isBlank() || !encoded.isBlank()) {
+            // iLink 图片优先使用十六进制 aeskey，CDN 密钥可能是 Base64 编码的原始值或十六进制文本。
+            byte[] key = hex.isBlank() ? Base64.getDecoder().decode(encoded) : java.util.HexFormat.of().parseHex(hex);
+            if (hex.isBlank() && key.length == 32)
+                key = java.util.HexFormat.of().parseHex(new String(key, StandardCharsets.US_ASCII));
+            if (key.length != 16) throw new IOException("微信媒体密钥格式无效");
+            var cipher = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding");
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"));
+            bytes = cipher.doFinal(bytes);
         }
-        URI uri = parseTrustedMediaUri(provider, url);
-        if (uri == null) return new Prepared(null, List.of(), "语音地址不在受信任的官方媒体域内，已拒绝下载。");
-        byte[] bytes = downloader.fetch(uri, Map.of(), MAX_AUDIO_BYTES);
-        String text = llmConfig.transcribeAudioForUser(owner.getId(), bytes, filename);
-        return new Prepared(text, List.of(), null);
+        if (bytes.length == 0 || bytes.length > limit) throw new IOException("微信媒体大小无效");
+        return bytes;
     }
 
     private static boolean safeKey(String value) {

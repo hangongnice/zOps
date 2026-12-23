@@ -47,7 +47,7 @@ public class GatewayService {
     private View view(GatewayChannel c) {
         String mode = "weixin".equals(c.provider) ? "polling"
             : (c.transportMode == null || c.transportMode.isBlank() ? "webhook" : c.transportMode);
-        String events = c.notifyEvents == null || c.notifyEvents.isBlank() ? "alert" : c.notifyEvents;
+        String events = c.notifyEvents == null ? "alert" : c.notifyEvents;
         return new View(c.id,c.provider,c.appId,c.enabled,c.secret!=null,c.allowedSender,c.status,mode,events);
     }
     private GatewayChannel forOwner(Long owner,String provider) {
@@ -66,7 +66,7 @@ public class GatewayService {
     private GatewayAccount decode(GatewayChannel c) {
         String mode = "weixin".equals(c.provider) ? "polling"
             : (c.transportMode == null || c.transportMode.isBlank() ? "webhook" : c.transportMode);
-        String events = c.notifyEvents == null || c.notifyEvents.isBlank() ? "alert" : c.notifyEvents;
+        String events = c.notifyEvents == null ? "alert" : c.notifyEvents;
         return new GatewayAccount(c.id,c.ownerId,c.provider,c.appId,open(c.secret),open(c.verification),open(c.encryptKey),
             c.allowedSender,c.enabled,open(c.cursor),c.generation,mode,events);
     }
@@ -99,7 +99,7 @@ public class GatewayService {
         return v;
     }
     private static String normalizeNotifyEvents(String raw, String fallback) {
-        if (raw == null) return (fallback == null || fallback.isBlank()) ? "alert" : fallback;
+        if (raw == null) return fallback == null ? "alert" : fallback;
         List<String> valid = Arrays.stream(raw.split("[,，\\s]+"))
             .map(s -> s.trim().toLowerCase(Locale.ROOT))
             .filter(s -> !s.isEmpty())
@@ -121,6 +121,7 @@ public class GatewayService {
         if (input==null || input.enabled==null) throw new BizException(400,"请指定渠道状态");
         String nextMode = normalizeTransport(provider, input.transportMode, c.transportMode);
         String nextEvents = normalizeNotifyEvents(input.notifyEvents, c.notifyEvents);
+        boolean sameRoute = c.enabled == input.enabled && nextMode.equals(c.transportMode);
         if ("weixin".equals(provider)) {
             if (c.secret==null) throw new BizException(409,"请先扫码绑定个人微信");
             c.transportMode = "polling";
@@ -129,10 +130,13 @@ public class GatewayService {
             String app=value(input.appId);
             if (!app.matches("[a-zA-Z0-9_-]{1,128}")) throw new BizException(400,"请填写应用 ID");
             boolean same=app.equals(c.appId);
+            String peers = allowlist(input.allowedSender);
+            sameRoute &= same && peers.equals(c.allowedSender) && value(input.secret).isEmpty()
+                && value(input.verification).isEmpty() && value(input.encryptKey).isEmpty();
             c.secret=credential(input.secret,same ? c.secret : null);
             c.verification=credential(input.verification,same ? c.verification : null);
             c.encryptKey=credential(input.encryptKey,same ? c.encryptKey : null);
-            c.allowedSender=allowlist(input.allowedSender);
+            c.allowedSender=peers;
             boolean needWebhookSecrets = "feishu".equals(provider) && "webhook".equals(nextMode);
             if (c.secret==null || (needWebhookSecrets && (c.verification==null || c.encryptKey==null)))
                 throw new BizException(400,"新应用需要填写完整的应用凭据");
@@ -142,6 +146,8 @@ public class GatewayService {
             c.transportMode = nextMode;
             c.notifyEvents = nextEvents;
         }
+        // 仅修改订阅时沿用已有私聊、待处理消息、回复上下文和连接状态。
+        if (sameRoute) return view(channels.save(c));
         c.generation++; c.enabled=input.enabled;
         c.status = c.enabled
             ? ("websocket".equals(c.transportMode) ? "已启用，准备建立长连接" : "已启用，等待消息")
@@ -149,7 +155,7 @@ public class GatewayService {
         return view(channels.save(c));
     }
     @Transactional public void bindWechat(GatewayAccount expected,String app,String token,String peer,String base) {
-        if (!"https://ilinkai.weixin.qq.com".equals(base) || value(app).isEmpty() || app.length()>200 ||
+        if (base==null || !WeixinGateway.officialBase(base) || value(app).isEmpty() || app.length()>200 ||
             value(token).isEmpty() || token.length()>4096 || value(peer).isEmpty() || peer.length()>200 || peer.contains("\n"))
             throw new BizException(400,"微信绑定结果无效");
         GatewayChannel c=forOwner(expected.ownerId(),"weixin");
@@ -159,7 +165,7 @@ public class GatewayService {
         if (!token.equals(open(c.secret))) c.cursor=null;
         c.secret=crypto.encrypt(token); c.allowedSender=peer; c.verification=crypto.encrypt(base);
         c.transportMode="polling";
-        if (c.notifyEvents==null || c.notifyEvents.isBlank()) c.notifyEvents="alert";
+        if (c.notifyEvents==null) c.notifyEvents="alert";
         c.enabled=true; c.generation++; c.status="微信已绑定，等待消息"; channels.save(c);
     }
     @Transactional public void remove(Long owner,String provider) {

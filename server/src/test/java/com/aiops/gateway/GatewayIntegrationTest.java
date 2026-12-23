@@ -37,6 +37,48 @@ class GatewayIntegrationTest {
         service.save(owner,"qq",new GatewayService.Settings(app,"sample-secret","","","peer-a,peer-b",true));
         return service.account(owner,"qq");
     }
+    @Autowired GatewayThreadService threadService;
+    @Autowired GatewayAlertPush push;
+
+    @Test void weixinSubscriptionKeepsRunningSessionAndReplyContext() {
+        var owner = account();
+        var id = owner.getId();
+        var initial = service.account(id, "weixin");
+        String peer = "fixture-peer";
+        String node = "https://ilinkai-qa.weixin.qq.com";
+        service.bindWechat(initial, "qa-" + id, "fixture-token", peer, node);
+        var channel = service.account(id, "weixin");
+        assertEquals(node, channel.verification());
+        service.receive(channel, "m1", peer, peer, "hello", "fixture-context");
+        var runs = mock(com.aiops.agent.AgentRunService.class);
+        var router = new GatewayCommandRouter(null, threadService, runs, null, null, null);
+        var bridge = new GatewayAgentBridge(router, threadService, runs, null, null);
+        var message = new GatewayMessage();
+        message.sender = peer;
+        message.thread = peer;
+        when(runs.isRunning(88L)).thenReturn(true);
+        when(runs.pendingApproval(88L)).thenReturn(null);
+        when(runs.runGatewayTurn(any())).thenAnswer(call -> {
+            com.aiops.agent.AgentRunService.GatewayTurnRequest req = call.getArgument(0);
+            req.onSessionStarted().accept(88L);
+            service.save(id, "weixin", new GatewayService.Settings("", "", "", "", "", true, "polling", "inspection"));
+            var current = service.account(id, "weixin");
+            assertEquals(channel.generation(), current.generation());
+            assertEquals("inspection", current.notifyEvents());
+            assertEquals("", push.unavailableReason(current, peer));
+            assertTrue(bridge.handle(current, owner, message, "/status", "", List.of()).contains("正在执行排查"));
+            assertTrue(bridge.handle(current, owner, message, "/cancel", "", List.of()).contains("已发送中止"));
+            verify(runs).cancel(88L);
+            return new com.aiops.agent.AgentRunService.GatewayTurnResult(88L, "", true, List.of());
+        });
+        assertTrue(bridge.handle(channel, owner, message, "hello", "fixture-context", List.of()).contains("已中止"));
+        service.save(id, "weixin", new GatewayService.Settings("", "", "", "", "", true, "polling", ""));
+        assertFalse(service.account(id, "weixin").subscribes("alert"));
+        service.save(id, "weixin", new GatewayService.Settings("", "", "", "", "", false, "polling", ""));
+        assertFalse(service.mayDeliver(channel, peer));
+        assertNotEquals(channel.generation(), service.account(id, "weixin").generation());
+    }
+
     @Test void authorizationAndCredentialRotationInvalidateOldIngress() {
         Long a=account().getId(), b=account().getId();
         var cfg=connect(a,"test-"+UUID.randomUUID());

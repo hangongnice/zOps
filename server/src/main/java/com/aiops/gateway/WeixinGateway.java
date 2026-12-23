@@ -46,7 +46,7 @@ public class WeixinGateway implements GatewaySender {
         final String ticket = UUID.randomUUID().toString();
         final long deadline = System.currentTimeMillis() + QR_LIFETIME;
         final AtomicBoolean polling = new AtomicBoolean();
-        String remote = "", image = "", status = "wait";
+        String remote = "", image = "", status = "wait", pollBase = BASE;
         Binding(GatewayAccount expected) { this.expected = expected; }
         Qr view() { return new Qr(ticket, image, status); }
     }
@@ -89,7 +89,7 @@ public class WeixinGateway implements GatewaySender {
             bindings.put(owner, binding);
         }
         try {
-            var result = request("get_bot_qrcode?bot_type=3", "", Map.of("local_token_list", List.of()));
+            var result = request(BASE, "get_bot_qrcode?bot_type=3", "", Map.of("local_token_list", List.of()));
             checkResult(result);
             synchronized (bindings) {
                 require(owner, binding.ticket);
@@ -115,7 +115,7 @@ public class WeixinGateway implements GatewaySender {
         try {
             String query = "get_qrcode_status?qrcode=" + URLEncoder.encode(b.remote, StandardCharsets.UTF_8);
             if (pin != null) query += "&verify_code=" + pin;
-            var result = request(query, "", null);
+            var result = request(b.pollBase, query, "", null);
             checkResult(result);
             String phase = result.path("status").asText("");
             synchronized (bindings) {
@@ -124,8 +124,8 @@ public class WeixinGateway implements GatewaySender {
                     String bot = required(result, "ilink_bot_id", 200);
                     String sender = required(result, "ilink_user_id", 200);
                     String token = required(result, "bot_token", 4096);
-                    if (!officialBase(result.path("baseurl").asText(BASE))) throw new BizException(502, "微信返回了不支持的服务地址");
-                    service.bindWechat(b.expected, bot, token, sender, BASE);
+                    String base = result.path("baseurl").asText("").strip();
+                    service.bindWechat(b.expected, bot, token, sender, apiBase(base.isEmpty() ? b.pollBase : base));
                     b.status = "confirmed";
                 } else if (phase.contains("need_verifycode")) b.status = "need_pin";
                 else b.status = switch (phase) {
@@ -134,8 +134,8 @@ public class WeixinGateway implements GatewaySender {
                     case "expired", "verify_code_blocked" -> "expired";
                     case "binded_redirect" -> "already_bound";
                     case "scaned_but_redirect" -> {
-                        if (!officialBase("https://" + result.path("redirect_host").asText("")))
-                            throw new BizException(502, "微信要求跳转到不支持的服务地址");
+                        String host = result.path("redirect_host").asText("").strip();
+                        if (!host.isEmpty()) b.pollBase = apiBase("https://" + host);
                         yield "scanned";
                     }
                     default -> throw new BizException(502, "未识别的微信扫码状态");
@@ -158,10 +158,16 @@ public class WeixinGateway implements GatewaySender {
     static boolean officialBase(String s) {
         try {
             URI u = URI.create(s);
-            return "https".equalsIgnoreCase(u.getScheme()) && "ilinkai.weixin.qq.com".equalsIgnoreCase(u.getHost())
+            return "https".equalsIgnoreCase(u.getScheme()) && u.getHost() != null
+                && u.getHost().toLowerCase(java.util.Locale.ROOT).endsWith(".weixin.qq.com")
                 && (u.getPort() == -1 || u.getPort() == 443) && u.getRawUserInfo() == null && u.getRawQuery() == null
                 && u.getRawFragment() == null && (u.getRawPath().isEmpty() || "/".equals(u.getRawPath()));
         } catch (IllegalArgumentException e) { return false; }
+    }
+    private static String apiBase(String value) {
+        if (value == null || value.isBlank()) return BASE;
+        if (!officialBase(value)) throw new BizException(502, "微信返回了不支持的服务地址");
+        return "https://" + URI.create(value).getHost().toLowerCase(java.util.Locale.ROOT);
     }
     private static String required(JsonNode node, String field, int limit) {
         String value = node.path(field).asText("");
@@ -173,8 +179,8 @@ public class WeixinGateway implements GatewaySender {
         PollTimeout() { super(504,"微信读取超时"); }
     }
 
-    private JsonNode exchange(String path, String token, Map<String, ?> body) throws IOException, InterruptedException {
-        var req = HttpRequest.newBuilder(URI.create(BASE + "/ilink/bot/" + path))
+    private JsonNode exchange(String base, String path, String token, Map<String, ?> body) throws IOException, InterruptedException {
+        var req = HttpRequest.newBuilder(URI.create(apiBase(base) + "/ilink/bot/" + path))
             .timeout(Duration.ofSeconds(38)).header("iLink-App-Id", "bot").header("iLink-App-ClientVersion", "196608");
         if (body == null) req.GET();
         else {
@@ -187,9 +193,9 @@ public class WeixinGateway implements GatewaySender {
         return transport.call(req.build());
     }
 
-    private JsonNode request(String path, String token, Map<String, ?> body) {
+    private JsonNode request(String base, String path, String token, Map<String, ?> body) {
         try {
-            JsonNode result = exchange(path,token,body);
+            JsonNode result = exchange(base,path,token,body);
             if (result == null || !result.isObject()) throw new BizException(502,"微信响应格式无效");
             return result;
         } catch (HttpTimeoutException e) {
@@ -246,7 +252,7 @@ public class WeixinGateway implements GatewaySender {
         }
     }
     void collectOne(GatewayAccount a) {
-        var result = request("getupdates", a.secret(), Map.of("get_updates_buf", Objects.toString(a.cursor(),""), "base_info",META));
+        var result = request(a.verification(), "getupdates", a.secret(), Map.of("get_updates_buf", Objects.toString(a.cursor(),""), "base_info",META));
         if (!stillBound(a)) return;
         if (result.path("ret").asInt(0) == -14 || result.path("errcode").asInt(0) == -14) {
             pause(a, Duration.ofHours(1).toMillis());
@@ -259,31 +265,49 @@ public class WeixinGateway implements GatewaySender {
             if (msg.path("message_type").asInt() != 1 || msg.path("message_state").asInt(2) == 1 ||
                 !msg.path("group_id").asText("").isEmpty() || !sender.equals(a.allowedSender())) continue;
             var items = msg.path("item_list");
-            if (!items.isArray() || items.size() != 1) continue;
-            var item = items.get(0);
-            int itemType = item.path("type").asInt();
+            if (!items.isArray() || items.isEmpty()) continue;
             String id = msg.path("message_id").asText("");
             if (id.isBlank() || "0".equals(id)) id = msg.path("client_id").asText("");
             String seq = msg.path("seq").asText("");
             if (id.isBlank() && !seq.isBlank()) id = "seq-" + seq;
             String context = msg.path("context_token").asText("");
             if (id.isBlank() || context.isBlank()) continue;
-            if (itemType == 1) {
-                String text = item.path("text_item").path("text").asText("");
-                if (text.isBlank()) continue;
-                service.receive(a,id,sender,sender,text,context);
-            } else if (itemType == 2) {
-                String imgUrl = item.path("image_item").path("url").asText("");
-                if (imgUrl.isBlank()) imgUrl = item.path("image_item").path("media").path("url").asText("");
-                if (imgUrl.isBlank()) continue;
-                String mediaJson = json.writeValueAsString(Map.of("kind", "weixin_image", "url", imgUrl));
-                service.receive(a,id,sender,sender,"请分析这张截图/图片中的报错或系统状态。",context,mediaJson);
-            } else if (itemType == 3) {
-                String audioUrl = item.path("voice_item").path("url").asText("");
-                if (audioUrl.isBlank()) audioUrl = item.path("voice_item").path("media").path("url").asText("");
-                if (audioUrl.isBlank()) continue;
-                String mediaJson = json.writeValueAsString(Map.of("kind", "weixin_audio", "url", audioUrl));
-                service.receive(a,id,sender,sender,"[语音消息]",context,mediaJson);
+            var texts = new java.util.ArrayList<String>();
+            var attachments = json.createArrayNode();
+            for (JsonNode item : items) {
+                int type = item.path("type").asInt();
+                if (type == 1) {
+                    String text = item.path("text_item").path("text").asText("");
+                    if (!text.isBlank()) texts.add(text);
+                } else if (type == 2 || type == 3) {
+                    JsonNode payload = item.path(type == 2 ? "image_item" : "voice_item");
+                    if (!payload.isObject()) continue;
+                    JsonNode media = payload.path("media");
+                    var file = attachments.addObject().put("kind", type == 2 ? "weixin_image" : "weixin_audio");
+                    String transcript = type == 3 ? payload.path("text").asText("").strip() : "";
+                    if (!transcript.isEmpty()) {
+                        file.put("transcript", transcript);
+                    } else {
+                        String url = media.path("full_url").asText("");
+                        String param = media.path("encrypt_query_param").asText("");
+                        if (url.isBlank() && !param.isBlank())
+                            url = "https://novac2c.cdn.weixin.qq.com/c2c/download?encrypted_query_param="
+                                + URLEncoder.encode(param, StandardCharsets.UTF_8);
+                        if (url.isBlank()) url = payload.path("url").asText("");
+                        if (url.isBlank()) url = media.path("url").asText("");
+                        file.put("url", url);
+                        file.put("imageKey", type == 2 ? payload.path("aeskey").asText("") : "");
+                        file.put("mediaKey", media.path("aes_key").asText(""));
+                    }
+                }
+            }
+            String text = String.join("\n", texts);
+            if (attachments.isEmpty()) {
+                if (!text.isBlank()) service.receive(a,id,sender,sender,text,context);
+            } else {
+                var data = json.createObjectNode().put("kind", "weixin_media");
+                data.set("items", attachments);
+                service.receive(a,id,sender,sender,text,context,json.writeValueAsString(data));
             }
         }
         String cursor = result.path("get_updates_buf").asText("");
@@ -293,7 +317,7 @@ public class WeixinGateway implements GatewaySender {
         if (!a.enabled() || !provider().equals(a.provider()) || sender == null || !sender.equals(a.allowedSender()) || !sender.equals(thread)
                 || context == null || context.isBlank() || !service.mayDeliver(a,sender)) throw new BizException(403,"微信绑定或回复上下文已失效");
         String delivery = UUID.nameUUIDFromBytes((a.id() + "/" + inboundId).getBytes(StandardCharsets.UTF_8)).toString();
-        checkResult(request("sendmessage",a.secret(),textMessage(sender,delivery,context,text)));
+        checkResult(request(a.verification(),"sendmessage",a.secret(),textMessage(sender,delivery,context,text)));
     }
     private static Map<String,?> textMessage(String to, String delivery, String context, String text) {
         var msg = Map.of("from_user_id","","to_user_id",to,"client_id",delivery,"message_type",2,"message_state",2,
@@ -302,7 +326,7 @@ public class WeixinGateway implements GatewaySender {
     }
     void sendAlert(GatewayAccount a,String recipient,String delivery,String context,String text,BooleanSupplier permitted) throws Exception {
         if (!permitted.getAsBoolean() || !service.mayDeliver(a,recipient)) throw new BizException(403,"告警提醒授权已变化");
-        JsonNode result = exchange("sendmessage",a.secret(),textMessage(recipient,delivery,context,BotReplyHttp.clipped(text,1800)));
+        JsonNode result = exchange(a.verification(),"sendmessage",a.secret(),textMessage(recipient,delivery,context,BotReplyHttp.clipped(text,1800)));
         if (result == null || !result.isObject()) throw new IOException("微信回执不完整");
         if (result.path("ret").asInt(0)!=0 || result.path("errcode").asInt(0)!=0)
             throw new BizException(502,"微信未接受提醒，请核对绑定并在微信中重新发送一条文字消息");

@@ -25,6 +25,15 @@
     </properties>
 
     <dependencies>
+        <!-- 微信原始语音是 SILK v3，只调用 libjitsi 的纯 Java 解码器。 -->
+        <dependency>
+            <groupId>org.jitsi</groupId>
+            <artifactId>libjitsi</artifactId>
+            <version>1.1-4-gfb6b03ff</version>
+            <exclusions>
+                <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
+        </dependency>
         <!-- 只生成显式标记字段的访问器；处理器与编译依赖使用同一版本。 -->
         <dependency>
             <groupId>org.projectlombok</groupId>

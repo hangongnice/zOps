@@ -1218,7 +1218,8 @@ public class AgentRunService {
                                      TaskMode taskMode, String sessionTitle, String message,
                                      List<String> images, String extraSystemHint, int timeoutSeconds,
                                      java.util.function.Consumer<AgentEvent> progressListener,
-                                     ApprovalNotifier approvalNotifier) {}
+                                     ApprovalNotifier approvalNotifier,
+                                     java.util.function.Consumer<Long> onSessionStarted) {}
 
     /** 挂起审批时同步推送给消息网关的回调接口（Web 端与 IM 端共享同一把审批锁）。 */
     @FunctionalInterface
@@ -1255,11 +1256,15 @@ public class AgentRunService {
             requireHostAccess(req.operator(), hostId);
         }
         if (req.images() != null && !req.images().isEmpty()) {
+            var previous = LlmUserContext.current();
             LlmUserContext.set(user.getId(), identity != null ? identity.isPlatformAdmin(user) : user.isAdmin());
             try {
                 checkImages(req.images());
+            } catch (BizException invalidImage) {
+                if (invalidImage.getCode() != 400) throw invalidImage;
+                return new GatewayTurnResult(req.existingSessionId(), invalidImage.getMessage(), false, List.of());
             } finally {
-                LlmUserContext.clear();
+                LlmUserContext.restore(previous);
             }
         }
         Semaphore slots = admissionSlots();
@@ -1306,6 +1311,10 @@ public class AgentRunService {
                 activeRunners.put(sessionId, Thread.currentThread());
             }
             checkDistributedRun(sessionId, distributedRuns.get(sessionId));
+            // 任务已可取消后立即关联私聊，不能等模型返回才让 /status 和 /cancel 找到首轮任务。
+            if (!sessionId.equals(req.existingSessionId()) && req.onSessionStarted() != null) {
+                req.onSessionStarted().accept(sessionId);
+            }
             if (cancel.get()) return new GatewayTurnResult(sessionId, "", true, List.of());
             if (sessionId.equals(req.existingSessionId())) {
                 sessions.syncHost(sessionId, hostId);
