@@ -13,8 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>这些上限是 Agent 的硬性约束，默认值被误改可能导致反复空转、上下文超限，
  * 因此需要固定默认值。
  *
- * <p>轮次默认不限制（0，见 {@link AppProperties.Agent} 的类注释），
- * 本测试固定当前默认值，并重点校验仍在兜底的时长上限。
  */
 class AgentPropertiesTest {
 
@@ -22,14 +20,8 @@ class AgentPropertiesTest {
     void defaults_matchDocumentedSafeguards() {
         AppProperties.Agent p = new AppProperties.Agent();
 
-        // 轮次默认不限制。改这个值之前请先想清楚：系统提示词要求"一次只查一件事"，
-        // 复杂故障的"发现→定位→修复→复查"闭环很容易超过十几轮，硬截断会给出一个
-        // 证据链没走完的结论 —— 那在运维场景里比"停下来问人"更危险。
-        assertEquals(0, p.getMaxRounds(), "轮次默认值应为 0（不限制）");
-        assertTrue(p.isRoundsUnlimited(), "轮次默认应处于不限制状态");
-
-        // 轮次放开之后，时长成了唯一能拦住"跑飞一整夜"的东西。这道闸不能被关掉，
-        // 否则一次失控会持续消耗资源。
+        assertEquals(32, p.getMaxRounds());
+        assertFalse(p.isRoundsUnlimited());
         assertEquals(1800, p.getMaxTotalSeconds(), "总时长上限默认值应为 1800 秒（30 分钟）");
         assertFalse(p.isDurationUnlimited(), "时长上限默认不能被关掉");
         assertTrue(p.getMaxTotalSeconds() > 0, "时长上限必须是正数");

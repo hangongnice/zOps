@@ -27,7 +27,7 @@ class AiopsCompressedLogTest {
 
     @Test void personalPanelManagerCanReadSystemLogsWhilePlainUserIsRejected(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("aiops.log"), "2026-11-24 12:00:00.000 INFO [main] demo - ready\n", StandardCharsets.UTF_8);
-        var manager = new SysUser(); manager.setUsername("hangong"); manager.setRole(SysUser.ROLE_USER); manager.setStatus(1);
+        var manager = new SysUser(); manager.setUsername("demoops"); manager.setRole(SysUser.ROLE_USER); manager.setStatus(1);
         var plain = new SysUser(); plain.setUsername("guest"); plain.setRole(SysUser.ROLE_USER); plain.setStatus(1);
         var identity = mock(IdentityPolicy.class);
         when(identity.canManagePanelSettings(manager)).thenReturn(true);

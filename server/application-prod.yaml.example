@@ -65,8 +65,8 @@ aiops:
     temperature: 0.1
     max-tokens: 4096
   agent:
-    max-rounds: 0
-    max-total-seconds: 1800
+    max-rounds: ${AIOPS_AGENT_MAX_ROUNDS:32}
+    max-total-seconds: ${AIOPS_AGENT_MAX_TOTAL_SECONDS:1800}
     max-history-messages: 60
     max-concurrent-runs: 8
 

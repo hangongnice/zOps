@@ -23,6 +23,7 @@ public class NotificationWsConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws/notifications")
                 .addInterceptors(interceptor)
-                .setAllowedOriginPatterns("*");
+                // Web 保持同源，Android WebView 使用 Capacitor 的本地来源。
+                .setAllowedOrigins("https://localhost");
     }
 }

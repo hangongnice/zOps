@@ -95,6 +95,8 @@ class InspectionServiceTest {
         InspectionEngine engine = mock(InspectionEngine.class);
         var queued = new ArrayList<Runnable>();
         InspectionPolicy policy = policyOwnedBy("alice");
+        policy.setHostIds("1,2");
+        when(engine.lastRunId(POLICY_ID)).thenReturn(123L);
         when(repo.findById(POLICY_ID)).thenReturn(Optional.of(policy));
         when(engine.reserve(POLICY_ID)).thenReturn(true);
         InspectionController controller = newController(repo, engine, queued);
@@ -102,6 +104,8 @@ class InspectionServiceTest {
         var response = controller.runNow(POLICY_ID, requestAs("alice"));
 
         assertEquals(Boolean.TRUE, response.getData().get("ok"));
+        assertEquals(123L, response.getData().get("afterRunId"));
+        assertEquals(List.of(1L, 2L), response.getData().get("hostIds"));
         verify(engine).reserve(POLICY_ID);
         assertEquals(1, queued.size());
         queued.removeFirst().run();

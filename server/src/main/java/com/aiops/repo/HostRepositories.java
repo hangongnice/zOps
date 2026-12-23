@@ -22,6 +22,9 @@ public final class HostRepositories {
         @Query("select h.id from Host h")
         java.util.Set<Long> currentHostIds();
 
+        @Query("select h.id from Host h where trim(h.hostKeyFp) <> ''")
+        java.util.Set<Long> pollableHostIds();
+
         List<Host> findByHostIgnoreCaseAndHostKeyFpIsNotNull(String host);
 
         interface SearchOwner {

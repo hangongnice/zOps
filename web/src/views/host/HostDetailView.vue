@@ -23,6 +23,7 @@ import PanelState from '@/components/panel/PanelState.vue'
 import PanelStatus from '@/components/panel/PanelStatus.vue'
 import ModuleTabs from '@/components/panel/ModuleTabs.vue'
 
+import HostFingerprintDialog from '@/components/HostFingerprintDialog.vue'
 import Detail from '@/ridge/Detail.vue'
 const props=defineProps<{ridge?:boolean}>()
 const showDetails=ref(false)
@@ -40,6 +41,15 @@ const canOperateHost = computed(() => {
   const role = teams.value.find(team => team.id === host.value!.teamId)?.myRole
   return role === 'ADMIN' || role === 'OPERATOR'
 })
+const fingerprintOpen = ref(false)
+function needsFingerprint() {
+  const h = host.value
+  if (!h || h.id !== hostId.value) return true
+  if (h.hostKeyFp) return false
+  if (h.canManage === false) ElMessage.warning('请联系主机管理员确认 SSH 指纹')
+  else fingerprintOpen.value = true
+  return true
+}
 const series = ref<MetricSeries | null>(null)
 const alerts = ref<AlertItem[]>([])
 const loading = ref(false)
@@ -228,7 +238,7 @@ function changeHours(h: number) {
 }
 
 async function onProbe() {
-  if (!canOperateHost.value) return
+  if (!canOperateHost.value || needsFingerprint()) return
   busy.value = true
   try {
     const resp = await probeHost(hostId.value)
@@ -247,7 +257,7 @@ async function onProbe() {
 }
 
 async function onCollect() {
-  if (!canOperateHost.value) return
+  if (!canOperateHost.value || needsFingerprint()) return
   busy.value = true
   try {
     const resp = await collectHostMetrics(hostId.value)
@@ -399,6 +409,7 @@ function specText(h: Host): string {
 watch(
   () => route.params.id,
   () => {
+    fingerprintOpen.value = false
     if (hostId.value > 0) void loadAll()
   },
   { immediate: true },
@@ -407,9 +418,10 @@ watch(
 
 <template>
   <div class="sk-page" :aria-busy="loading">
+    <HostFingerprintDialog v-model:open="fingerprintOpen" :host="host" @saved="loadAll()" />
     <RefreshProgress :pending="loading && !!host" />
     <PanelState v-if="loading && !host && !hostError" kind="loading" title="正在读取主机详情…" />
-    <Detail v-else-if="props.ridge&&!showDetails&&host" :key="host.id" :host="host" :allow="canOperateHost" :busy="busy" @probe="onProbe" @collect="onCollect" @advanced="showDetails=true"/>
+    <Detail v-else-if="props.ridge&&!showDetails&&host" :key="host.id + (host.hostKeyFp || '')" :host="host" :allow="canOperateHost" :busy="busy" @probe="onProbe" @collect="onCollect" @advanced="showDetails=true"/>
     <template v-else>
     <nav class="host-archive-nav" aria-label="主机导航">
       <router-link to="/hosts" aria-label="返回主机管理">主机管理</router-link>
@@ -422,14 +434,15 @@ watch(
     </nav>
     <ResourceHeading class="host-archive-heading" :title="host?.name || '主机详情'">
       <template v-if="host" #badge>
-        <PanelStatus :status="host.status || 'unknown'" />
+        <span v-if="!host.hostKeyFp">待确认指纹</span>
+        <PanelStatus v-else :status="host.status || 'unknown'" />
       </template>
       <template v-if="host" #meta>
         <span>{{ host.host }}:{{ host.port }}</span>
         <span v-if="host.owner">负责人 · {{ host.owner }}</span>
       </template>
       <template v-if="canOperateHost" #actions>
-        <button class="sk-btn" :disabled="busy" @click="onProbe">探测可达性</button>
+        <button class="sk-btn" :disabled="busy" @click="onProbe">{{ host?.hostKeyFp ? '探测可达性' : '核对 SSH 指纹' }}</button>
         <button class="sk-btn sk-btn-primary" :disabled="busy" @click="onCollect">立即采集</button>
       </template>
     </ResourceHeading>

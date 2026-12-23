@@ -36,7 +36,7 @@ import { ElMessage, ElMessageBox } from '@/plugins/element-plus'
 import { listHosts, type Host } from '@/api/host'
 import { listScripts, type ScriptItem } from '@/api/script'
 import { enhancePrompt } from '@/api/agent'
-import { createPolicy, deletePolicy, listPolicies, listRuns, runPolicyNow, updatePolicy, type InspectionPolicy, type InspectionRun } from '@/api/inspection'
+import { createPolicy, deletePolicy, listPolicies, listLatestRuns, listRuns, runPolicyNow, updatePolicy, type InspectionPolicy, type InspectionRun } from '@/api/inspection'
 import {
   createSchedule,
   deleteSchedule,
@@ -94,7 +94,9 @@ const loadError = ref('')
 const hasSnapshot = ref(false)
 const updatedAt = ref('')
 const runningIds = ref(new Set<string>())
-const tracking = ref(new Map<string, { task:PlanRow; since:number }>())
+const tracking = ref(new Map<string, {
+  task: PlanRow; since: number; afterRunId?: number; hosts: number[]; finished: number; lastProgress: number
+}>())
 let active = true
 let refreshPending = false
 let loadEpoch = 0
@@ -404,9 +406,11 @@ const usableIds = computed(() => new Set(hosts.value.filter(usableHost).map(h =>
 const validTargets = computed(() => form.value.policy
   ? form.value.hostIds.length > 0 && form.value.hostIds.every(id => usableIds.value.has(id))
   : form.value.hostId != null && usableIds.value.has(form.value.hostId))
+const pendingFingerprint = computed(() => validTargets.value && (form.value.policy
+  ? form.value.hostIds : [form.value.hostId!]).some(id => !hostIndex.value.get(id)?.hostKeyFp))
 const canSubmit = computed(
   () => !polishing.value && form.value.name.trim() && form.value.cronExpr.trim() && form.value.command.trim()
-    && validTargets.value,
+    && validTargets.value && (!form.value.enabled || !pendingFingerprint.value),
 )
 
 const inspectionTemplates = [
@@ -639,7 +643,10 @@ async function runNow(t: PlanRow) {
       if (r.code !== 0) throw new Error(r.message || 'AI 任务启动失败')
       if (origin !== scopeKey.value) return
       if (r.data?.acceptedAt) {
-        tracking.value.set(key, {task:t, since:r.data.acceptedAt})
+        tracking.value.set(key, {
+          task: t, since: r.data.acceptedAt, afterRunId: r.data.afterRunId,
+          hosts: r.data.hostIds ?? t.policy.hostIds.split(',').map(Number), finished: 0, lastProgress: Date.now(),
+        })
         scheduleTracking()
       }
       if (!active) return
@@ -1024,25 +1031,37 @@ async function checkRuns() {
   if (checking || !active || document.hidden) return
   checking = true
   try {
-    for (const [key, pending] of tracking.value) {
-      if (!active || document.hidden) return
-      const { task, since } = pending
-      try {
-        const r = await listRuns({policyId:task.id})
-        if (!active || tracking.value.get(key) !== pending || r.code !== 0) continue
-        const finished = new Set(r.data.filter(row => Date.parse(row.startedAt) >= since && row.status !== 'RUNNING').map(row => row.hostId))
-        if (task.policy!.hostIds.split(',').every(id => finished.has(Number(id)))) {
+    const batch = [...tracking.value]
+    // 最新终态不受历史记录 30 条分页限制，同一轮轮询只读取一次。
+    const response = await listLatestRuns().catch(() => null)
+    if (!active || document.hidden) return
+    let refresh = false
+    for (const [key, pending] of batch) {
+      if (tracking.value.get(key) !== pending) continue
+      const { task, since, afterRunId, hosts } = pending
+      if (resultOpen.value && resultTask.value?.policy?.id === task.id) void loadRunHistory()
+      if (response?.code === 0) {
+        const finished = new Set(response.data.filter(row => row.policyId === task.id && row.status !== 'RUNNING' &&
+          (afterRunId != null ? row.id > afterRunId : Date.parse(row.startedAt) >= Math.floor(since / 1000) * 1000)
+        ).map(row => row.hostId))
+        const count = hosts.filter(id => finished.has(id)).length
+        if (count === hosts.length) {
           tracking.value.delete(key)
-          void load()
+          refresh = true
+          continue
         }
-        if (resultOpen.value && resultTask.value?.policy?.id === task.id) {
-          policyRuns.value = r.data.filter(row => scope.value === 'all' || targetIndex.value.has(row.hostId))
-          historyError.value = ''
+        if (count > pending.finished) {
+          pending.finished = count
+          pending.lastProgress = Date.now()
         }
-      } catch {
-        if (resultTask.value?.policy?.id === task.id) historyError.value = '刷新执行记录失败，将自动重试'
+      }
+      // 每台主机串行诊断，按最后一次进展计时，避免大批次被提前中断。
+      if (Date.now() - pending.lastProgress >= 35 * 60_000) {
+        tracking.value.delete(key)
+        ElMessage.warning(`「${task.name}」进度查询超时，任务可能仍在运行，请先核对执行记录。`)
       }
     }
+    if (refresh) void load()
   } finally { checking = false; scheduleTracking() }
 }
 function syncVisibility() {
@@ -1445,7 +1464,7 @@ watch(scopeKey, () => {
             <el-option
               v-for="h in targetHosts"
               :key="h.id"
-              :label="`${h.name}（${h.host}）`"
+              :label="`${h.name}（${h.host}）${h.hostKeyFp ? '' : ' · 待确认指纹'}`"
               :value="h.id"
               :disabled="!usableHost(h)"
             />
@@ -1504,7 +1523,8 @@ watch(scopeKey, () => {
         </label>
       </div>
       <template #footer>
-        <p v-if="!form.id && (draftNotice || !validTargets)" class="draft-status" role="status">{{ draftNotice || (canAddDraftHost ? '请先选择目标主机，或添加一台主机后继续。' : '请选择有执行权限的主机，或联系团队管理员添加主机。') }}</p>
+        <p v-if="pendingFingerprint" class="draft-status" role="status">目标主机尚未确认 SSH 指纹，请先在主机页核对，或关闭启用后保存。</p>
+        <p v-else-if="!form.id && (draftNotice || !validTargets)" class="draft-status" role="status">{{ draftNotice || (canAddDraftHost ? '请先选择目标主机，或添加一台主机后继续。' : '请选择有执行权限的主机，或联系团队管理员添加主机。') }}</p>
         <p v-if="!form.id && (loadError || teamAccessError)" class="draft-status" role="alert">
           {{ loadError || '团队权限读取失败，暂时无法确认共享主机。' }}
           <button type="button" class="link-btn" :disabled="loading" @click="load">重新读取</button>

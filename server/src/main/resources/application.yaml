@@ -20,7 +20,7 @@ spring:
     active: ${AIOPS_PROFILE:prod}
   jpa:
     hibernate:
-      # 永不自动建表 —— 表结构一律由 sql/ 目录下的脚本管理并版本化
+      # 表结构由 Flyway 迁移管理，Hibernate 不自动建表
       ddl-auto: none
     open-in-view: false
     properties:
@@ -155,13 +155,9 @@ aiops:
     # 触发限制时应如实告知用户「被限住」，而不是「查完了」。
     #
     # 0 = 不限制该道闸（见 AgentProperties）。
-    # 轮次默认不限制：系统提示词要求"一次只查一件事"，复杂故障的
-    #"发现→定位→修复→复查"闭环很容易超过 12 轮，硬截断会给出证据链不完整的结论。
-    # 注意：不限制轮次之后，max-history-messages 就是唯一限制上下文规模的东西了 ——
-    # AgentLoop 每轮结束会裁剪本次 run 的 history，裁不到就会一路涨到模型接口报 400。
-    max-rounds: ${AIOPS_AGENT_MAX_ROUNDS:0}
-    # 时长是唯一能拦住"跑飞一整夜"的东西，留着。30 分钟够复杂排查跑完。
-    # 真要不限制就设成 0 —— 那时启动日志会打一条 WARN 留痕。
+    # 给多步排查留出空间，同时限制单次运行的调用成本。显式设置 0 可取消轮次限制。
+    max-rounds: ${AIOPS_AGENT_MAX_ROUNDS:32}
+    # 总时长单独限制，默认 30 分钟。
     max-total-seconds: ${AIOPS_AGENT_MAX_TOTAL_SECONDS:1800}
     # 单次运行内的上下文上限（不含开头的 system 提示词）。
     # 每轮结束裁一次，保证轮次不限时上下文仍然收敛。

@@ -32,7 +32,7 @@ class InspectionEngineTest {
                                                 DutyDiagnosisService duty, NoticeService notice) {
         var engine = new InspectionEngine(runs, duty, notice);
         var hosts = mock(com.aiops.host.HostService.class);
-        var host = new com.aiops.host.Host(); host.setId(7L); host.setName("test-host");
+        var host = new com.aiops.host.Host(); host.setId(7L); host.setName("test-host"); host.setHostKeyFp("fixture");
         when(hosts.find(anyLong())).thenReturn(Optional.of(host));
         engine.setHostService(hosts);
         var users = mock(UserRepositories.UserRepo.class);

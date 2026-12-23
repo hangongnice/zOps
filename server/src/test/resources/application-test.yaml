@@ -9,7 +9,7 @@ spring:
     password:
   jpa:
     hibernate:
-      # 测试环境下由 Hibernate 自动建表（正式运行是 none，由 sql/ 脚本管）
+      # 测试环境下由 Hibernate 自动建表（正式运行是 none，由 Flyway 迁移管理）
       ddl-auto: create-drop
     show-sql: false
   sql:

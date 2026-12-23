@@ -55,6 +55,8 @@ public class AgentLoop {
         public String content;
         public String toolCallId;
         public String toolCallsJson;
+        // 仅本轮工具循环回传加密推理项，不写入会话记录。
+        transient tools.jackson.databind.JsonNode responseOutput;
         public String reasoningContent;
         /** 用户消息携带的图片（data URL，如 data:image/png;base64,...）。 */
         public List<String> images;

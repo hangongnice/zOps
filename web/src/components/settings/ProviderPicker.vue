@@ -11,6 +11,7 @@ const icons = import.meta.glob<string>('@/assets/providers/*.svg', {
 const catalog: Record<string, [string, string, string]> = {
   deepseek: ['deepseek-color', '深度求索', 'deepseek'],
   openai: ['openai', '官方 API 平台', 'chatgpt gpt'],
+  grok: ['grok', 'xAI 开发者 API', 'grok xai x.ai'],
   gemini: ['gemini-color', 'Google AI Studio', '谷歌 双子座'],
   bailian: ['bailian-color', '通义千问 · Qwen', '阿里云 aliyun alibaba dashscope'],
   mimo: ['xiaomimimo', 'Xiaomi MiMo 开放平台', '小米'],

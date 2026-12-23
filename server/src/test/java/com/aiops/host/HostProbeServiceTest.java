@@ -183,6 +183,16 @@ class HostProbeServiceTest {
     }
 
     @Test
+    void unconfirmedHostSkipsProbeAndNeverBecomesOffline() {
+        stale.setHostKeyFp(null);
+        when(repo.findAll()).thenReturn(List.of(stale));
+        assertEquals(0, service.probeAll());
+        assertThrows(BizException.class, () -> service.probeOne(HOST_ID, "operator"));
+        verify(ssh, never()).testConnect(any(), anyString());
+        verify(hostService, never()).recordProbe(anyLong(), anyBoolean(), any());
+    }
+
+    @Test
     void probeAll_whenHostIsBusy_skipsWithoutWritingOffline() {
         Host busy = host();
         busy.setStatus(Host.STATUS_UNKNOWN);
@@ -224,6 +234,7 @@ class HostProbeServiceTest {
 
     private static Host host() {
         Host h = new Host();
+        h.setHostKeyFp("SHA256:" + "A".repeat(43));
         h.setId(HOST_ID);
         h.setName("probe-target");
         h.setHost("127.0.0.1");

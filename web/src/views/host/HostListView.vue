@@ -98,6 +98,7 @@ const envOptions = computed(() => Array.from(new Set(hosts.value.flatMap(h => h.
 const stateOptions = [{key:'', label:'全部'}, {key:'online', label:'在线'}, {key:'offline', label:'离线'}, {key:'unknown', label:'未探测'}] as const
 const stateFilter = ref<typeof stateOptions[number]['key']>('')
 function hostState(h: Host) {
+  if (!h.hostKeyFp) return 'unknown'
   return h.status === 'online' || h.status === 'offline' ? h.status : 'unknown'
 }
 const groupMembers = computed(() => groupFilter.value == null ? null : new Set(selectedGroup.value?.hostIds ?? []))
@@ -183,6 +184,7 @@ function clearFilters() {
   stateFilter.value = ''
 }
 function statusLabel(h: Host) {
+  if (!h.hostKeyFp) return '待确认指纹'
   return stateOptions.find(s => s.key === hostState(h))!.label
 }
 function formatLocalTime(iso?: string | null): string {
@@ -232,18 +234,24 @@ const fingerprintOpen = ref(false)
 const fingerprintHost = ref<Host | null>(null)
 
 function openFingerprint(h: Host) {
+  if (h.canManage === false || !canManage(h)) {
+    ElMessage.warning('请联系主机管理员确认 SSH 指纹')
+    return
+  }
   fingerprintHost.value = h
   fingerprintOpen.value = true
 }
 
-async function onFingerprintSaved() {
-  // 保存后立刻刷新列表：状态列从「待确认」变成「已锁定」
-  await load()
-  const h = fingerprintHost.value
-  if (alive && !hostStore.loadError && h) {
-    // 顺手试一次连接，用户点完就知道通不通，不用再点一次
-    await onTest(h)
+function setFingerprintOpen(open: boolean) {
+  fingerprintOpen.value = open
+  if (!open && scheduleDraftId.value && router.currentRoute.value.name === 'hosts') {
+    void finishScheduleReturn(fingerprintHost.value?.id)
   }
+}
+
+function confirmInTable(id: number) {
+  const h = hostIndex.value.get(id)
+  if (h && canEditInTable(id)) openFingerprint(h)
 }
 // 当前登录人：用于按「谁添加的谁才能改」隐藏编辑/删除按钮（后端仍是硬校验）
 const myUsername = ref('')
@@ -411,7 +419,7 @@ async function cancelPendingEntry() {
 
 async function applyEntryAction() {
   const route = router.currentRoute?.value
-  if (route?.name !== 'hosts' || !contextLoaded.value || loading.value || hostStore.loadError || dialogVisible.value) return
+  if (route?.name !== 'hosts' || !contextLoaded.value || loading.value || hostStore.loadError || dialogVisible.value || fingerprintOpen.value) return
   const { action, draft, ...query } = route.query
   if (action !== 'add' && action !== 'test') return
   if(action==='test')showTable.value=false
@@ -454,6 +462,7 @@ async function applyEntryAction() {
 
 onDeactivated(() => {
   scheduleDraftId.value = null
+  fingerprintOpen.value = false
   clearCredentials()
   dialogVisible.value = false
   markSaved('host')
@@ -504,6 +513,10 @@ async function submit() {
     dialogVisible.value = false
     clearCredentials()
     markSaved('host')
+    if (resp.data?.id && !resp.data.hostKeyFp) {
+      openFingerprint(resp.data)
+      if (fingerprintOpen.value) return
+    }
     if (scheduleDraftId.value && router.currentRoute?.value.name === 'hosts') {
       const newId = resp.data?.id
       if (!Number.isSafeInteger(newId) || newId <= 0) {
@@ -520,6 +533,7 @@ async function submit() {
 
 async function onTest(h: Host) {
   if (!canUse(h) || selected.value?.id !== h.id || testingId.value === h.id) return
+  if (!h.hostKeyFp) return openFingerprint(h)
   const version = ++testRequest
   testingId.value = h.id
   lastTest.value = null
@@ -671,7 +685,7 @@ watch(scopeKey, () => {
     <template v-if="showTable && !hostStore.loadError">
       <p v-if="metricError" class="rz-warning" role="alert">{{metricError}} <button class="rz-link" @click="readMetrics">重试</button></p>
       <p v-else-if="!metricReady">正在加载监控数据…</p>
-      <Fleet v-else :key="scopeKey" :rows="scopedMetrics" :ownership="personal ? undefined : ownerLabel" :assets="hosts" :groups="scopedGroups" :can-use="useInTable" :can-edit="canEditInTable" @edit="editInTable" @create="openCreate"/>
+      <Fleet v-else :key="scopeKey" :rows="scopedMetrics" :ownership="personal ? undefined : ownerLabel" :assets="hosts" :groups="scopedGroups" :can-use="useInTable" :can-edit="canEditInTable" @fingerprint="confirmInTable" @edit="editInTable" @create="openCreate"/>
     </template>
     <p v-else-if="hostStore.loadError" class="host-notice" role="alert">
       {{ hostStore.loadError }} <button type="button" class="link-btn" @click="load">重试</button>
@@ -855,7 +869,7 @@ watch(scopeKey, () => {
         <HostAuthFields :form="form" :host="editingHost" />
         <el-form-item label="主机指纹">
           <el-input v-model="form.hostKeyFp" placeholder="SHA256:…" />
-          <div class="field-hint">请从可信的主机控制台取得并核对 SHA256 指纹；未确认前不会发送 SSH 凭据。</div>
+          <div class="field-hint">可留空，保存后获取指纹并核对。更换地址或端口后需重新确认。</div>
         </el-form-item>
         <el-form-item v-if="!personal && shareableTeams.length > 0" label="所属团队">
           <el-select v-model="form.teamId" clearable placeholder="个人主机（不共享）" style="width: 100%">
@@ -932,9 +946,10 @@ watch(scopeKey, () => {
     </el-dialog>
 
     <HostFingerprintDialog
-      v-model:open="fingerprintOpen"
+      :open="fingerprintOpen"
+      @update:open="setFingerprintOpen"
       :host="fingerprintHost"
-      @saved="onFingerprintSaved"
+      @saved="load"
     />
   </div>
 </template>

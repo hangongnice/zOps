@@ -127,8 +127,8 @@ body .p-trigger .p-arr .rz-i{width:16px;height:16px}
 .vendor-picker .p-option[aria-selected=true]{background:var(--prism-grad);border-color:color-mix(in srgb,var(--accent) 27%,transparent);box-shadow:inset 0 1px var(--prism-edge)}
 .vendor-picker .p-searchbox{background:var(--bg-input);box-shadow:inset 0 1px 3px var(--prism-shadow)}
 [data-theme=night] .p-icon:not(.custom){background:#eff3fa;box-shadow:0 0 0 1px #ffffff13}
-[data-theme=night] .p-icon:is(.openai,.mimo,.opencode-go){background:#12141a;border:1px solid #474a55}
-[data-theme=night] .p-icon:is(.openai,.mimo,.opencode-go) img{filter:brightness(0) invert(.95)}
+[data-theme=night] .p-icon:is(.openai,.grok,.mimo,.opencode-go){background:#12141a;border:1px solid #474a55}
+[data-theme=night] .p-icon:is(.openai,.grok,.mimo,.opencode-go) img{filter:brightness(0) invert(.95)}
 .p-info strong{font-weight:590}
 .p-searchbox input{color:var(--text)}
 .p-filters button[aria-pressed=true]{background:var(--bg-card);color:var(--text)}

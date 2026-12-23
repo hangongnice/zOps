@@ -35,7 +35,7 @@ class ScheduledDispatchTest {
         var queued = new ArrayList<Runnable>();
         service.setScheduledExecutor(queued::add);
         var task = task(1L);
-        var host = new Host(); host.setId(1L);
+        var host = new Host(); host.setId(1L); host.setHostKeyFp("fixture");
         when(repo.findByEnabled(1)).thenReturn(List.of(task));
         when(repo.findById(1L)).thenReturn(Optional.of(task));
         when(hosts.require(1L)).thenReturn(host);
@@ -65,7 +65,7 @@ class ScheduledDispatchTest {
         service.tick(); service.tick();
         assertEquals(2, queued.size()); verifyNoInteractions(ssh);
         one.setEnabled(0); queued.getFirst().run(); verifyNoInteractions(ssh);
-        Host host = new Host(); host.setId(1L);
+        Host host = new Host(); host.setId(1L); host.setHostKeyFp("fixture");
         when(hosts.require(1L)).thenReturn(host); when(hosts.decryptPassword(host)).thenReturn("pw");
         when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(
             new SshExecutor.SshExecResult(0, "ok", "", 1, false, null));

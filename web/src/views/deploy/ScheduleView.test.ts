@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   remove: vi.fn(),
   runNow: vi.fn(),
   policies: vi.fn(),
-  inspectRuns: vi.fn(),
+  inspectRuns: vi.fn(), latest: vi.fn(),
   createPolicy: vi.fn(), updatePolicy: vi.fn(),
   deletePolicy: vi.fn(),
   runPolicy: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock('@/composables/useDiagnoseLock', () => ({
 }))
 vi.mock('@/api/inspection', () => ({
   listPolicies: api.policies,
-  listRuns: api.inspectRuns,
+  listRuns: api.inspectRuns, listLatestRuns: api.latest,
   createPolicy: api.createPolicy, updatePolicy: api.updatePolicy,
   runPolicyNow: api.runPolicy,
   deletePolicy: api.deletePolicy,
@@ -84,7 +84,9 @@ const page = () => { const wrapper = mount(ScheduleView, { global: { stubs } });
 beforeEach(() => {
   vi.clearAllMocks()
   api.route.value = { name: 'schedules', query: {} }
-  api.hosts.mockResolvedValue({ code: 0, data: [{ id: 1, name: '主机', host: '10.0.0.1' }] })
+  api.hosts.mockResolvedValue({ code: 0, data: [{ id: 1, name: '主机', host: '10.0.0.1', hostKeyFp: 'fixture' }] })
+  api.latest.mockReset().mockResolvedValue({code:0,data:[]})
+  api.inspectRuns.mockReset().mockResolvedValue({code:0,data:[]})
   api.list.mockReset().mockResolvedValue({ code: 0, data: [] })
   api.save.mockReset()
   api.policies.mockReset().mockResolvedValue({ code: 0, data: [] })
@@ -142,7 +144,7 @@ describe('任务列表优先与错误恢复', () => {
       first.unmount()
       returnToSchedule(target.query.draft, 37)
       api.route.value.query = { draft: target.query.draft }
-      api.hosts.mockResolvedValue({code:0,data:[{id:1,name:'旧主机'},{id:37,name:'新主机'}]})
+      api.hosts.mockResolvedValue({code:0,data:[{id:1,name:'旧主机'},{id:37,name:'新主机',hostKeyFp:'fixture'}]})
       const second = page(); await flushPromises()
       const restored = second.get('[role="dialog"]')
       expect((restored.get('input[maxlength="120"]').element as HTMLInputElement).value).toBe('周五巡检')
@@ -389,6 +391,59 @@ it('独立巡检分区只加载巡检，从模板创建时重试复用请求标�
   w.unmount()
 })
 
+it('待确认指纹的目标可保存停用草稿，不能启用定时命令或 AI 巡检', async () => {
+  api.hosts.mockResolvedValue({code:0,data:[{id:1,name:'待核验',hostKeyFp:null}]})
+  const w = page()
+  await flushPromises()
+  await w.get('.qs-chip').trigger('click')
+  const vm = w.vm as unknown as {form:{enabled:number;policy:object;hostIds:number[]};canSubmit:boolean}
+  expect(w.get('[role="dialog"]').text()).toContain('尚未确认 SSH 指纹')
+  expect(vm.canSubmit).toBe(false)
+  vm.form.enabled = 0
+  expect(vm.canSubmit).toBe(true)
+  vm.form.policy = {id:null}
+  vm.form.hostIds = [1]
+  vm.form.enabled = 1
+  expect(vm.canSubmit).toBe(false)
+})
+
+it('31 台主机按受理时的范围和执行 ID 判断，同秒旧记录和其他策略不混入', async () => {
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  try {
+    const w = page()
+    await flushPromises()
+    const vm = w.vm as unknown as {runNow:(t:unknown)=>Promise<void>;tracking:Map<string,unknown>}
+    const hostIds = Array.from({length:31}, (_,i) => i+1)
+    const rows = hostIds.map(hostId => ({id:hostId+50,policyId:7,hostId,startedAt:new Date(1000).toISOString(),status:'NORMAL'}))
+    api.runPolicy.mockResolvedValueOnce({code:0,data:{ok:true,acceptedAt:1250,afterRunId:50,hostIds}})
+    api.latest.mockResolvedValueOnce({code:0,data:[...rows.slice(0,30),{...rows[30],id:50},{...rows[30],policyId:8}]})
+      .mockResolvedValueOnce({code:0,data:[...rows.slice(0,30),{...rows[30],status:'FAILED'}]})
+    await vm.runNow({id:7,policy:{id:7,hostIds:'1'}})
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(vm.tracking.size).toBe(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(vm.tracking.size).toBe(0)
+    expect(api.latest).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
+
+it('无进展且轮询失败时停止跟踪，提醒先核对实际结果', async () => {
+  vi.useFakeTimers({toFake:['Date','setTimeout','clearTimeout']})
+  try {
+    const w = page()
+    await flushPromises()
+    const vm = w.vm as unknown as {runNow:(t:unknown)=>Promise<void>;tracking:Map<string,unknown>}
+    api.runPolicy.mockResolvedValueOnce({code:0,data:{ok:true,acceptedAt:1000,afterRunId:1}})
+    api.latest.mockRejectedValueOnce(new Error('offline'))
+    await vm.runNow({id:7,name:'夜巡',policy:{id:7,hostIds:'1'}})
+    vi.setSystemTime(Date.now()+36*60_000)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(vm.tracking.size).toBe(0)
+    expect(api.latest).toHaveBeenCalledTimes(1)
+    expect(api.warning).toHaveBeenCalledWith(expect.stringContaining('进度查询超时'))
+  } finally { vi.useRealTimers() }
+})
+
 it('并行执行按任务分别防重，巡检受理后等待本轮终态', async () => {
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
   try {
@@ -398,7 +453,7 @@ it('并行执行按任务分别防重，巡检受理后等待本轮终态', asyn
     let done!:() => void
     api.runNow.mockImplementationOnce(() => new Promise(resolve => { done=()=>resolve({code:0,data:{success:true}}) }))
     api.runPolicy.mockResolvedValueOnce({code:0,data:{ok:true,acceptedAt:1000}})
-    api.inspectRuns.mockResolvedValueOnce({code:0,data:[]}).mockResolvedValueOnce({code:0,data:[{id:2,hostId:1,startedAt:new Date(1100).toISOString(),status:'NORMAL'}]})
+    api.latest.mockResolvedValueOnce({code:0,data:[{id:2,policyId:1,hostId:1,startedAt:new Date(1100).toISOString(),status:'NORMAL'}]})
     const slow = vm.runNow({id:1})
     await vm.runNow({id:1})
     await vm.runNow({id:1,policy:{id:1,hostIds:'1'}})

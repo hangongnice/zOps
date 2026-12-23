@@ -158,6 +158,7 @@ class ConversationWindowManagerTest {
             var choice = response.putArray("choices").addObject();
             var message = choice.putObject("message");
             if (round <= 65) {
+                choice.put("finish_reason", "tool_calls");
                 var call = message.putArray("tool_calls").addObject();
                 call.put("id", "call-" + round);
                 var function = call.putObject("function");

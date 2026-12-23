@@ -22,7 +22,6 @@ public class VmConsoleWsConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws/vms/console/*/*")
-            .addInterceptors(interceptor)
-            .setAllowedOriginPatterns("*");
+            .addInterceptors(interceptor);
     }
 }

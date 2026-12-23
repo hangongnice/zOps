@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { useSettingsLlm } from '@/composables/useSettingsLlm'
 import RIcon from '@/ridge/RIcon.vue'
 import { useActiveTeam } from '@/composables/useActiveTeam'
@@ -42,12 +42,43 @@ const sourceName = computed(() => {
 const sourceModel = computed(() => free.value?.model || active.value?.model)
 const canClearKey = computed(() => !props.llm.settingsDirty && active.value?.provider === props.llm.myLlmForm.provider
   && (props.llm.mySelectedSaved?.keyUnreadable || props.llm.mySelectedSaved?.hasKey))
-// 初始目录可能只有已选模型，此时保留下拉输入，省去与输入值完全相同的快捷按钮。
-const quickModels = computed(() => {
-  const { formModels, modelDirty } = props.llm
-  if (!modelDirty && formModels.length === 1 && formModels[0] === sourceModel.value) return []
-  return formModels.slice(0, 8)
-})
+const modelOpen = ref(false)
+const modelFilter = ref('')
+const modelIndex = ref(-1)
+const modelAbove = ref(false)
+const modelInput = ref<HTMLInputElement>()
+const modelOptions = computed(() => props.llm.formModels.filter(m => m.toLowerCase().includes(modelFilter.value)))
+function showModels(filter = '') {
+  modelFilter.value = filter.trim().toLowerCase()
+  modelIndex.value = -1
+  const rect = modelInput.value?.getBoundingClientRect()
+  modelAbove.value = !!rect && window.innerHeight - rect.bottom < 280 && rect.top > window.innerHeight - rect.bottom
+  modelOpen.value = true
+}
+function chooseModel(model: string) {
+  props.llm.myLlmForm.model = model
+  modelOpen.value = false
+}
+function modelKey(event: KeyboardEvent) {
+  if (event.isComposing) return
+  const key = event.key
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    if (!modelOpen.value) showModels()
+    const n = modelOptions.value.length
+    if (!n) return
+    event.preventDefault()
+    modelIndex.value = key === 'ArrowDown' ? (modelIndex.value + 1) % n : (modelIndex.value <= 0 ? n - 1 : modelIndex.value - 1)
+    nextTick(() => document.getElementById('model-option-' + modelIndex.value)?.scrollIntoView({block:'nearest'}))
+  } else if (modelOpen.value && key === 'Escape') {
+    event.preventDefault()
+    modelOpen.value = false
+  } else if (modelOpen.value && key === 'Enter') {
+    event.preventDefault()
+    const selected = modelOptions.value[modelIndex.value]
+    if (selected) chooseModel(selected)
+    else modelOpen.value = false
+  }
+}
 const advancedSummary = computed(() => {
   const { contextWindow, effort } = props.llm.myLlmForm
   const size = contextWindow ? `${contextWindow.toLocaleString()} Token` : '自动'
@@ -122,23 +153,30 @@ const advancedSummary = computed(() => {
                 <small v-if="llm.formModels.length > 1">共 {{ llm.formModels.length }} 个可选模型</small>
               </div>
               <div class="input-actions">
-                <input id="model-id" v-model="llm.myLlmForm.model" name="model" list="my-model-options" placeholder="输入或选择模型标识" spellcheck="false" autocapitalize="none" autocomplete="off" />
+                <div class="model-picker">
+                  <input id="model-id" ref="modelInput" v-model="llm.myLlmForm.model" name="model" role="combobox"
+                    aria-autocomplete="list" aria-controls="my-model-options" :aria-expanded="modelOpen && !!llm.formModels.length"
+                    :aria-activedescendant="modelOpen && modelIndex >= 0 ? 'model-option-' + modelIndex : undefined"
+                    placeholder="输入或选择模型标识" spellcheck="false" autocapitalize="none" autocomplete="off"
+                    @click="showModels()" @input="showModels(($event.target as HTMLInputElement).value)"
+                    @blur="modelOpen = false" @keydown="modelKey" />
+                  <button v-if="llm.formModels.length" type="button" class="model-toggle" tabindex="-1"
+                    aria-label="展开全部模型" :aria-expanded="modelOpen" aria-controls="my-model-options"
+                    @mousedown.prevent @click="modelOpen ? modelOpen = false : (modelInput?.focus(), showModels())">
+                    <RIcon :name="modelOpen ? 'chevron-up' : 'chevron-down'" :size="16" />
+                  </button>
+                  <div v-if="modelOpen && llm.formModels.length" id="my-model-options" role="listbox"
+                    aria-label="可选模型" class="model-options" :class="{ above: modelAbove }" @mousedown.prevent>
+                    <div v-for="(m,i) in modelOptions" :id="'model-option-' + i" :key="m" role="option"
+                      :aria-selected="llm.myLlmForm.model === m" :class="{ highlighted: modelIndex === i }"
+                      @click="chooseModel(m)">{{ m }}</div>
+                    <small v-if="!modelOptions.length">没有匹配项，可直接使用输入的模型标识。</small>
+                  </div>
+                </div>
                 <button type="button" class="sk-btn" :disabled="!!llm.listHint || llm.myModelsLoading || llm.myLlmTesting" @click="llm.fetchMyModels">
                   <RIcon name="refresh-cw" :size="15" :class="{ fetching: llm.myModelsLoading }" />
                   {{ llm.myModelsLoading ? '获取中…' : '获取模型列表' }}
                 </button>
-              </div>
-              <datalist id="my-model-options"><option v-for="m in llm.formModels" :key="m" :value="m" /></datalist>
-              <div v-if="quickModels.length" class="model-quick-list" role="group" aria-label="快捷选择模型">
-                <button
-                  v-for="m in quickModels"
-                  :key="m"
-                  type="button"
-                  class="model-chip"
-                  :title="m"
-                  :aria-pressed="llm.myLlmForm.model === m"
-                  @click="llm.myLlmForm.model = m"
-                ><span>{{ m }}</span></button>
               </div>
               <small v-if="llm.listHint">{{ llm.listHint }}</small>
               <small v-else-if="llm.connectionDirty && !llm.formModels.length">可先获取模型列表，选好后一起保存。</small>
@@ -180,7 +218,7 @@ const advancedSummary = computed(() => {
             <span v-if="llm.myLlmTest.ok">已收到模型回复 · {{ llm.myLlmTest.durationMs }} ms</span>
             <span v-else>{{ llm.myLlmTest.error || '未能完成连接测试' }}</span>
             <small v-if="llm.myLlmTest.ok && llm.myLlmTest.currentModelAvailable === false">返回的模型清单中没有 {{ llm.myLlmTest.currentModel || '当前模型' }}。</small>
-            <small v-else-if="!llm.myLlmTest.ok && llm.myLlmTest.hint">{{ llm.myLlmTest.hint }}</small>
+            <small v-else-if="llm.myLlmTest.hint">{{ llm.myLlmTest.hint }}</small>
           </div>
 
           <div class="connect-actions">
@@ -372,21 +410,31 @@ input:not([type=radio]),select {
 }
 select { text-overflow:ellipsis; padding-inline-end:32px; }
 .input-actions { align-items:stretch; }
-.input-actions input { flex:1 1 0; }
+.model-picker { position:relative; min-width:0; flex:1 1 0; }
+.model-picker #model-id { padding-right:40px; text-overflow:ellipsis; }
+.model-picker .model-toggle { position:absolute; inset:0 0 0 auto; width:40px; background:none; border:0; color:var(--text-secondary); cursor:pointer; }
+.model-options {
+  position:absolute; inset:calc(100% + 5px) 0 auto; z-index:20; max-height:min(264px,38dvh);
+  overflow:auto; overscroll-behavior:contain; background:var(--surface); border:1px solid var(--border);
+  padding:5px; border-radius:10px; box-shadow:0 8px 24px #14234420;
+}
+.model-options.above { inset:auto 0 calc(100% + 5px); }
+.model-options [role=option],.model-options small { display:block; padding:9px 10px; overflow-wrap:anywhere; font:13px/1.5 var(--font-mono); border-radius:6px; }
+.model-options [role=option] { cursor:pointer; }
+.model-options [aria-selected=true] { color:var(--accent); font-weight:600; }
+.model-options [role=option]:hover,.model-options .highlighted { background:var(--bg-subtle); }
 .input-actions button { flex:none; }
 .connection-workspace .sk-btn { min-height:38px; }
 .input-actions .sk-btn { min-width:136px; }
-.model-quick-list,.presets,.effort-levels,.maintenance-acts { display:flex; flex-wrap:wrap; gap:7px; }
-.model-chip,.presets button,.effort-levels label {
+.presets,.effort-levels,.maintenance-acts { display:flex; flex-wrap:wrap; gap:7px; }
+.presets button,.effort-levels label {
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
   min-width:0; max-width:100%; min-height:32px; padding:4px 10px;
   background:var(--bg-subtle); border:1px solid var(--border); border-radius:8px;
   font:inherit; font-size:13px; color:var(--text-secondary); cursor:pointer;
   transition:border-color .16s,color .16s,box-shadow .16s;
 }
-.model-chip { font-family:var(--font-mono); }
-.model-chip span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.model-chip[aria-pressed=true],.presets button[aria-pressed=true],.effort-levels label.active {
+.presets button[aria-pressed=true],.effort-levels label.active {
   background:var(--surface); border-color:var(--accent-border); color:var(--accent);
   box-shadow:var(--selected-shadow); font-weight:600;
 }
@@ -458,7 +506,7 @@ details[open] > summary .chevron { transform:rotate(180deg); }
 :where(button,summary,input,select,details[tabindex]):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (hover:hover) {
   .text-button:hover:not(:disabled) { background:var(--danger-soft); }
-  summary:hover,.model-chip:hover,.presets button:hover,.effort-levels label:hover { color:var(--accent); border-color:var(--accent-border); }
+  summary:hover,.presets button:hover,.effort-levels label:hover { color:var(--accent); border-color:var(--accent-border); }
   input:not([type=radio]):hover,select:hover { border-color:var(--accent-border); }
 }
 [data-motion=comfort] .fetching { animation:refresh-models .9s linear infinite; }
@@ -481,8 +529,8 @@ details[open] > summary .chevron { transform:rotate(180deg); }
 }
 @container connection-panel (max-width:420px) {
   .input-actions { flex-direction:column; }
-  .input-actions input { flex:auto; }
-  .input-actions button { width:100%; }
+  .model-picker { flex:auto; }
+  .input-actions > button { width:100%; }
   .connect-btns { width:100%; }
   .connect-btns button { flex:1 1 auto; }
   .advanced summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 8px; }
@@ -492,7 +540,7 @@ details[open] > summary .chevron { transform:rotate(180deg); }
 }
 @media (pointer:coarse) {
   input:not([type=radio]),select { min-height:44px; font-size:1rem; }
-  .connection-workspace .sk-btn,.model-chip,.presets button,.effort-levels label { min-height:40px; }
+  .connection-workspace .sk-btn,.presets button,.effort-levels label { min-height:40px; }
 }
 .team-search-rule { display:grid; gap:9px; padding:12px; background:var(--bg-subtle); border:1px solid var(--border-faint); border-radius:11px }
 .team-search-rule strong { display:block; overflow-wrap:anywhere; font-weight:600; color:var(--text) }

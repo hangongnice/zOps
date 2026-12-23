@@ -130,7 +130,7 @@ export const probeHostFingerprint = (id: number) =>
  */
 export const saveHostFingerprint = (
   id: number,
-  payload: { hostKeyFp: string; observedFp: string; hostKeyType: string },
+  payload: { hostKeyFp: string; observedFp: string; hostKeyType: string; expectedHost: string; expectedPort: number },
 ) =>
   http.post<never, ApiResult<{ hostKeyFp: string }>>(
     `/hosts/${id}/fingerprint/confirm`,

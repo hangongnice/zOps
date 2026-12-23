@@ -113,6 +113,24 @@ class AgentLoopTest {
         return root;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "length", "content_filter", "tool_calls"})
+    void incompleteBatchNeverExecutesTheFirstTool(String finishReason) {
+        var response = toolCall("first", "uptime");
+        ((ObjectNode) response.at("/choices/0")).put("finish_reason", finishReason);
+        if ("tool_calls".equals(finishReason)) {
+            var calls = (ArrayNode) response.at("/choices/0/message/tool_calls");
+            calls.addObject().put("id", "second").putObject("function")
+                .put("name", "exec_command").put("arguments", "{");
+        }
+        when(rawClient.postStream(anyString(), any(), any(), any())).thenReturn(response);
+        var history = historyWith("排查");
+        String answer = loop.run(history, new ToolContext("alice", 1L), e -> {}, null);
+        assertTrue(answer.contains("本批工具均未执行"));
+        verify(execTool, never()).run(any(), any());
+        assertTrue(history.stream().noneMatch(m -> m.toolCallsJson != null));
+    }
+
     private List<AgentLoop.Msg> historyWith(String userMsg) {
         List<AgentLoop.Msg> h = new ArrayList<>();
         h.add(new AgentLoop.Msg("user", userMsg));

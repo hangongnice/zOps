@@ -217,6 +217,7 @@ public class ConversationWindowManager {
             }
             if (m.toolCallsJson != null) {
                 o.set("tool_calls", mapper.readTree(m.toolCallsJson));
+                if (m.responseOutput != null) o.set("_responseOutput", m.responseOutput);
             }
 
             if (m.reasoningContent != null && !m.reasoningContent.isBlank()) {

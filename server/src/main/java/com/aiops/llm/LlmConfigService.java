@@ -139,7 +139,7 @@ public class LlmConfigService {
 
     /** 常见支持图片输入的模型关键词。 */
     private static final java.util.List<String> VISION_HINTS = java.util.List.of(
-        "gpt-4o", "gpt-4.1", "gpt-5", "claude", "gemini",
+        "gpt-4o", "gpt-4.1", "gpt-5", "gpt-6", "glm-5.3-flash", "claude", "gemini",
         "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "qwen2.5-omni",
         "glm-4v", "glm-4.5v", "internvl", "llava", "minimax-vl",
         "deepseek-vl", "step-1v", "doubao-vision", "vision", "-vl-"
@@ -674,18 +674,20 @@ public class LlmConfigService {
     }
 
     @Transactional
-    public void clearKeyForUser(Long userId, String operator) {
-        clearKeyForUser(userId, false, operator);
-    }
-
-    @Transactional
-    public void clearKeyForUser(Long userId, boolean admin, String operator) {
+    public void clearKeyForUser(Long userId, boolean admin, String providerId, String operator) {
+        String target = trimToEmpty(providerId);
+        if (ProviderPreset.byId(target) == null) {
+            throw new BizException(400, "请先确认要清除密钥的模型厂商");
+        }
         LlmUserContext.Identity prev = LlmUserContext.current();
         LlmUserContext.set(userId, admin);
         try {
-            configService.set(userKey(userId, keyKey(provider())), "");
+            if (!target.equals(provider())) {
+                throw new BizException(409, "当前模型厂商已变更，请刷新后重新确认");
+            }
+            configService.set(userKey(userId, keyKey(target)), "");
             // 有地址无 Key 会停在不可用状态：自定义渠道下把用户自己的地址一起清掉
-            if ("custom".equals(provider())) {
+            if ("custom".equals(target)) {
                 configService.set(userKey(userId, baseKey("custom")), "");
             }
         } finally {
@@ -1199,14 +1201,6 @@ public class LlmConfigService {
                 "https://api.deepseek.com",
                 "https://api-docs.deepseek.com/",
                 "注意 base_url 不含 /v1，OpenAI SDK 与本项目都按此写法"),
-            preset("openai", "OpenAI",
-                "https://api.openai.com/v1",
-                "https://developers.openai.com/api/docs/",
-                "OpenAI 官方 API，使用支持 Chat Completions 的模型。"),
-            preset("gemini", "Google Gemini",
-                "https://generativelanguage.googleapis.com/v1beta/openai",
-                "https://ai.google.dev/gemini-api/docs/openai",
-                "Google AI Studio 的 Gemini API，使用 OpenAI 兼容接口。"),
             preset("bailian", "阿里云百炼",
                 "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 "https://help.aliyun.com/zh/model-studio/base-url",
@@ -1237,6 +1231,18 @@ public class LlmConfigService {
                 true,
                 "通过 OpenAI 兼容接口使用 Go 订阅支持的模型。",
                 Map.of("x-opencode-session", "aiops-{random}")),
+            preset("gemini", "Google Gemini",
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+                "https://ai.google.dev/gemini-api/docs/openai",
+                "Google AI Studio 的 Gemini API，使用 OpenAI 兼容接口。"),
+            preset("openai", "OpenAI",
+                "https://api.openai.com/v1",
+                "https://developers.openai.com/api/docs/",
+                "OpenAI 官方 API，使用支持 Chat Completions 的模型。"),
+            preset("grok", "Grok · xAI",
+                "https://api.x.ai/v1",
+                "https://docs.x.ai/developers/quickstart",
+                "使用 xAI 开发者 API Key，选择支持对话的 Grok 模型。"),
             preset("custom", "自定义 OpenAI 兼容",
                 null,
                 null,

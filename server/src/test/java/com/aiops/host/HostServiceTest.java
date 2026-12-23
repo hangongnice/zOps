@@ -96,7 +96,7 @@ class HostServiceTest {
 
     @Test
     void update_byOwner_succeeds() {
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
         when(repo.save(any(Host.class))).thenAnswer(inv -> inv.getArgument(0));
 
         service.update(HOST_ID, req(), "alice");
@@ -104,7 +104,7 @@ class HostServiceTest {
 
     @Test
     void update_byOthers_isForbidden() {
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
 
         BizException e = assertThrows(BizException.class,
             () -> service.update(HOST_ID, req(), "bob"));
@@ -114,7 +114,7 @@ class HostServiceTest {
 
     @Test
     void update_byAdminOnOthersHost_isForbidden() {
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(hostWithOwner("alice")));
 
         BizException e = assertThrows(BizException.class,
             () -> service.update(HOST_ID, req(), "bob"));
@@ -124,7 +124,7 @@ class HostServiceTest {
 
     @Test
     void update_legacyHostWithoutOwner_regularUserIsForbidden() {
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(hostWithOwner(null)));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(hostWithOwner(null)));
 
         BizException e = assertThrows(BizException.class,
             () -> service.update(HOST_ID, req(), "alice"));
@@ -133,7 +133,7 @@ class HostServiceTest {
 
     @Test
     void update_legacyHostWithoutOwner_adminIsForbidden() {
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(hostWithOwner(null)));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(hostWithOwner(null)));
 
         BizException e = assertThrows(BizException.class,
             () -> service.update(HOST_ID, req(), "root"));
@@ -275,7 +275,7 @@ class HostServiceTest {
         service.setSystemConfig(config);
         Host host = hostWithOwner("alice");
         host.setTeamId(12L);
-        when(repo.findById(HOST_ID)).thenReturn(Optional.of(host));
+        when(repo.lockById(HOST_ID)).thenReturn(Optional.of(host));
         when(repo.save(any(Host.class))).thenAnswer(inv -> inv.getArgument(0));
         HostService.HostRequest request = req();
         request.setTeamId(12L);

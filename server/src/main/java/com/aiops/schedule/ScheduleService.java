@@ -82,11 +82,7 @@ public class ScheduleService {
 
     @Transactional
     public ScheduledTask create(ScheduledTask req, String operator) {
-        validate(req);
-        // 归属校验：定时任务只能建在自己名下的主机上。
-        // 少了这一条，任何登录用户都能把任务指向别人的主机，
-        // 到点后用别人的 SSH 凭据执行命令并把输出拿回自己手里。
-        assertHostUsable(req.getHostId(), operator);
+        validate(req, operator);
         ScheduledTask t = new ScheduledTask();
         apply(t, req);
         t.setCreatedBy(operator);
@@ -96,8 +92,7 @@ public class ScheduleService {
     @Transactional
     public ScheduledTask update(Long id, ScheduledTask req, String operator) {
         ScheduledTask t = requireOwned(id, operator);
-        validate(req);
-        assertHostUsable(req.getHostId(), operator);
+        validate(req, operator);
         apply(t, req);
         return repo.save(t);
     }
@@ -227,6 +222,7 @@ public class ScheduleService {
         // 兜底复核主机归属：即便历史脏数据把任务指向了别人的主机，执行前也拦住。
         // 放在 try 之外，让越权以 403 抛出，而不是被当成"执行失败"写进 lastResult。
         Host host = assertHostUsable(t.getHostId(), t.getCreatedBy());
+        host.requireFingerprint();
 
         var decision = guard.check(t.getCommand(), CommandAudit.SOURCE_SCHEDULE);
         if (!decision.allowed()) {
@@ -274,7 +270,7 @@ public class ScheduleService {
         return s.length() > MAX_RESULT_CHARS ? s.substring(0, MAX_RESULT_CHARS) : s;
     }
 
-    private void validate(ScheduledTask req) {
+    private void validate(ScheduledTask req, String operator) {
         if (req.getName() == null || req.getName().isBlank()) {
             throw new BizException(400, "请填写任务名");
         }
@@ -292,6 +288,8 @@ public class ScheduleService {
         } catch (RuntimeException e) {
             throw new BizException(400, "cron 表达式不合法：" + req.getCronExpr());
         }
+        Host host = assertHostUsable(req.getHostId(), operator);
+        if (!Integer.valueOf(0).equals(req.getEnabled())) host.requireFingerprint();
     }
 
     /**
@@ -343,8 +341,7 @@ public class ScheduleService {
                 continue;
             }
             try {
-                validate(in);
-                assertHostUsable(in.getHostId(), operator);
+                validate(in, operator);
             } catch (BizException e) {
                 skipped.add(name + "（" + e.getMessage() + "）");
                 continue;

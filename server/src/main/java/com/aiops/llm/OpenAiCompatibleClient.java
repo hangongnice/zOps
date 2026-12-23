@@ -96,7 +96,7 @@ public class OpenAiCompatibleClient implements LlmClient {
             throw new LlmException(LlmException.Kind.PERMANENT,
                 "模型列表接口返回的格式不符合预期（data 不是数组）。"
                     + "请确认接口地址填的是 OpenAI 兼容的 /v1 根路径，"
-                    + "且该厂商支持 GET /models");
+                    + "且该厂商支持 GET /models", 200, null);
         }
         List<ModelInfo> out = new ArrayList<>();
         for (JsonNode n : data) {
@@ -161,12 +161,13 @@ public class OpenAiCompatibleClient implements LlmClient {
             o.put("content", m.getContent());
         }
 
-        FreeModelQuotaService.Reservation reservation = reserveFreeQuota(payload.toString());
-
-        HttpUriRequestBase req = request("POST", base, "/chat/completions", "application/json", payload.toString(), apiKeyValue());
-
-        JsonNode root = send(req, "/chat/completions");
-        recordFreeTokens(root, reservation);
+        JsonNode root;
+        // 百炼部分开源模型只接受流式思考，复用正式对话的流式解析和配额记录。
+        if ("bailian".equals(wireProvider(providerId(), base)) && model.startsWith("qwen3")) {
+            root = postStream("/chat/completions", payload, null, null);
+        } else {
+            root = postJson("/chat/completions", payload.toString());
+        }
 
         JsonNode message = root.path("choices").path(0).path("message");
 
@@ -220,7 +221,7 @@ public class OpenAiCompatibleClient implements LlmClient {
         request.setHeader("Accept", accept);
         request.setHeader("User-Agent", USER_AGENT);
         if (body != null) {
-            if ("/chat/completions".equals(path)) body = completionBody(providerId(), body);
+            if ("/chat/completions".equals(path)) body = completionBody(wireProvider(providerId(), base), body);
             request.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
         }
         Duration timeout = ExecutionBudget.limit(Duration.ofSeconds(props.getTimeoutSeconds()));
@@ -229,12 +230,34 @@ public class OpenAiCompatibleClient implements LlmClient {
         return request;
     }
 
-    // 在序列化边界适配固定预设。保留原始请求，避免流式重试和免费配额计算读到不同的字段。
+    // 只匹配官方入口，第三方代理即使使用同名模型也保留其原有协议。
+    static String wireProvider(String provider, String base) {
+        if (!"custom".equals(provider)) return provider;
+        URI uri = URI.create(base);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                || (uri.getPort() != -1 && uri.getPort() != 443)
+                || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) return provider;
+        String url = "https://" + uri.getHost().toLowerCase(java.util.Locale.ROOT)
+            + uri.getRawPath().replaceFirst("/$", "");
+        for (var preset : LlmConfigService.ProviderPreset.ALL) {
+            if (url.equals(preset.getBaseUrl())) return preset.getId();
+        }
+        return switch (url) {
+            case "https://api.deepseek.com/v1" -> "deepseek";
+            case "https://api.moonshot.ai/v1" -> "kimi";
+            case "https://api.minimax.io/v1" -> "minimax";
+            case "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                 "https://dashscope-us.aliyuncs.com/compatible-mode/v1" -> "bailian";
+            default -> provider;
+        };
+    }
+
     String completionBody(String provider, String body) {
-        if (!("openai".equals(provider) || "gemini".equals(provider) || "bailian".equals(provider)
-                || "kimi".equals(provider) || "mimo".equals(provider))) return body;
+        if ("custom".equals(provider)) return body;
         if (!(mapper.readTree(body) instanceof ObjectNode request)) return body;
         String model = request.path("model").asText("");
+        String effort = request.path("reasoning_effort").asText("");
+        boolean gpt6 = model.startsWith("gpt-6");
         if ("openai".equals(provider)) {
             if (request.has("max_tokens")) {
                 request.set("max_completion_tokens", request.get("max_tokens"));
@@ -242,19 +265,27 @@ public class OpenAiCompatibleClient implements LlmClient {
             }
             // 推理模型可能只支持默认采样参数，普通对话模型不接收推理档位。
             request.remove("temperature");
-            if (!(model.startsWith("gpt-5") || model.startsWith("o3") || model.startsWith("o4")
+            if (!(gpt6 || model.startsWith("gpt-5") || model.startsWith("o3") || model.startsWith("o4")
                     || "o1".equals(model) || model.startsWith("o1-20"))) {
                 request.remove("reasoning_effort");
             }
+            if (!gpt6 && ThinkingEffort.MAX.equals(effort) && request.has("reasoning_effort")) {
+                request.put("reasoning_effort", ThinkingEffort.HIGH);
+            }
         } else if ("gemini".equals(provider)) {
             request.remove("temperature");
+            if (ThinkingEffort.MAX.equals(effort)) request.put("reasoning_effort", ThinkingEffort.HIGH);
+            if (model.startsWith("gemini-2.0") || model.startsWith("gemini-1.")) request.remove("reasoning_effort");
+        } else if ("deepseek".equals(provider)) {
+            if (ThinkingEffort.MEDIUM.equals(effort) && (model.startsWith("deepseek-v4")
+                    || "deepseek-flash".equals(model) || "deepseek-pro".equals(model))) {
+                request.put("reasoning_effort", ThinkingEffort.HIGH);
+            } else return body;
+        } else if ("volcengine".equals(provider) && model.startsWith("doubao-seed-2")) {
+            if (ThinkingEffort.MAX.equals(effort)) request.put("reasoning_effort", ThinkingEffort.HIGH);
         } else {
-            // 由厂商按模型选择默认推理策略，避免向不支持此枚举的接口发送四档参数。
             request.remove("reasoning_effort");
-            if ("kimi".equals(provider)) request.remove("temperature");
-        }
-        if (ThinkingEffort.MAX.equals(request.path("reasoning_effort").asText(""))) {
-            request.put("reasoning_effort", ThinkingEffort.HIGH);
+            if ("kimi".equals(provider) || "grok".equals(provider) || "opencode-go".equals(provider)) request.remove("temperature");
         }
         return request.toString();
     }
@@ -301,10 +332,27 @@ public class OpenAiCompatibleClient implements LlmClient {
             jsonBody = object.toString();
         }
         FreeModelQuotaService.Reservation reservation = reserveFreeQuota(jsonBody);
+        if ("/chat/completions".equals(path)) {
+            ObjectNode payload = (ObjectNode) mapper.readTree(jsonBody);
+            if (OpenAiResponses.applies(wireProvider(providerId(), base), payload)) {
+                path = "/responses";
+                jsonBody = OpenAiResponses.request(payload).toString();
+            } else if (jsonBody.contains("_responseOutput")) {
+                removeReplayItems(payload);
+                jsonBody = payload.toString();
+            }
+        }
         HttpUriRequestBase req = request("POST", base, path, "application/json", jsonBody, apiKeyValue());
         JsonNode root = send(req, path);
+        if ("/responses".equals(path)) root = OpenAiResponses.result(root);
         recordFreeTokens(root, reservation);
         return root;
+    }
+
+    private static void removeReplayItems(ObjectNode payload) {
+        for (JsonNode msg : payload.path("messages")) {
+            if (msg instanceof ObjectNode object) object.remove("_responseOutput");
+        }
     }
 
     /**
@@ -322,7 +370,9 @@ public class OpenAiCompatibleClient implements LlmClient {
         // 以前这会一路走到 AgentLoop 的「不支持流式」降级分支，整轮变回一次性调用 ——
         // 用户看到的就是「很久没字 → 一大段突然出现」。这里记住是哪个网关拒的，
         // 下一次只去掉用量统计字段、仍然走流式。
-        boolean withUsage = !streamUsageUnsupportedBases.contains(base);
+        boolean responses = "/chat/completions".equals(path)
+            && OpenAiResponses.applies(wireProvider(providerId(), base), payload);
+        boolean withUsage = !responses && !streamUsageUnsupportedBases.contains(base);
         payload.put("stream", true);
         if (withUsage) {
             ObjectNode opts = mapper.createObjectNode();
@@ -334,6 +384,12 @@ public class OpenAiCompatibleClient implements LlmClient {
             payload.put("max_tokens", props.getMaxTokens());
         }
         FreeModelQuotaService.Reservation reservation = reserveFreeQuota(payload.toString());
+        if (responses) {
+            path = "/responses";
+            payload = OpenAiResponses.request(payload);
+        } else {
+            removeReplayItems(payload);
+        }
         StreamResponse resp = sendStreamRequest(base, path, payload, cancelled);
         int code = resp.statusCode();
         if (code == 400 && withUsage) {
@@ -353,8 +409,7 @@ public class OpenAiCompatibleClient implements LlmClient {
             }
             streamUsageUnsupportedBases.add(base);
             payload.remove("stream_options");
-            log.warn("渠道 {} 不认 stream_options（{}），改为不带用量统计的流式调用",
-                base, snippet(body));
+            log.warn("渠道 {} 不支持 stream_options，改为不带用量统计的流式调用", providerId());
             // 重试一次：配额已经计过，不重复计费
             resp = sendStreamRequest(base, path, payload, cancelled);
             code = resp.statusCode();
@@ -390,6 +445,24 @@ public class OpenAiCompatibleClient implements LlmClient {
                         throw new LlmException(LlmException.Kind.TRANSIENT,
                             "模型流中途报错：" + extractErrorMessage(data), code, null);
                     }
+                    if (responses) {
+                        JsonNode event = mapper.readTree(data);
+                        switch (event.path("type").asText("")) {
+                            case "response.output_text.delta", "response.refusal.delta" -> {
+                                String text = event.path("delta").asText("");
+                                assembler.content.append(text);
+                                if (onDelta != null) onDelta.accept(new StreamChunkAssembler.Delta(text, ""));
+                            }
+                            case "response.completed", "response.incomplete" -> {
+                                ObjectNode result = OpenAiResponses.result(event.path("response"));
+                                recordFreeTokens(result, reservation);
+                                return result;
+                            }
+                            case "response.failed", "error" -> throw new LlmException(LlmException.Kind.PERMANENT,
+                                "Responses 调用失败：" + extractErrorMessage(event.has("response") ? event.get("response").toString() : data));
+                        }
+                        continue;
+                    }
                     StreamChunkAssembler.Delta d = assembler.accept(data);
                     if (d != null && onDelta != null) {
                         onDelta.accept(d);
@@ -403,6 +476,9 @@ public class OpenAiCompatibleClient implements LlmClient {
                 if (!in.cancelled()) throw e;
             }
             in.checkTimeout();
+            if (responses && !in.cancelled()) {
+                throw new LlmException(LlmException.Kind.TRANSIENT, "Responses 流中断，未收到完成事件");
+            }
             ObjectNode response = assembler.buildResponse();
             recordFreeTokens(response, reservation);
             return response;
@@ -572,14 +648,6 @@ public class OpenAiCompatibleClient implements LlmClient {
         return s.contains("stream_options") || s.contains("include_usage");
     }
 
-    private static String snippet(String body) {
-        if (body == null) {
-            return "";
-        }
-        String s = body.replaceAll("\\s+", " ").trim();
-        return s.length() > 160 ? s.substring(0, 160) : s;
-    }
-
     /**
      * 「测试连接」可能带着还没保存的厂商/模型/Key/地址来试，这时以
      * {@link LlmTargetContext} 里临时给的目标为准，其余情况照旧读已保存配置。
@@ -622,12 +690,13 @@ public class OpenAiCompatibleClient implements LlmClient {
                 throw new LlmException(LlmException.Kind.PERMANENT,
                     "厂商「" + preset.getDisplayName() + "」尚未配置接口地址，暂时不可用");
             }
-            // Go 的模型目录独立于 OpenAI 对话协议根路径。
-            base = modelList && "opencode-go".equals(preset.getId())
-                ? "https://opencode.ai/inference/go/v1" : preset.getBaseUrl();
+            base = preset.getBaseUrl();
         }
 
         base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        if (modelList && "opencode-go".equals(wireProvider(providerId(), base))) {
+            base = "https://opencode.ai/inference/go/v1";
+        }
         HostAddressGuard.assertLlmUrlAllowed(base, props.isAllowInsecureBaseUrl());
         return base;
     }
@@ -655,6 +724,9 @@ public class OpenAiCompatibleClient implements LlmClient {
                 throw new LlmException(LlmException.Kind.PERMANENT, "模型响应超过大小限制");
             }
             body = new String(bytes, StandardCharsets.UTF_8);
+        } catch (javax.net.ssl.SSLException e) {
+            throw new LlmException(LlmException.Kind.TRANSIENT,
+                "TLS 握手失败，请检查服务器到模型服务的网络与证书", -1, e);
         } catch (java.net.SocketTimeoutException e) {
             throw new LlmException(LlmException.Kind.TRANSIENT,
                 "调用 " + what + " 超时（" + props.getTimeoutSeconds() + " 秒）", -1, e);
@@ -674,7 +746,7 @@ public class OpenAiCompatibleClient implements LlmClient {
             return mapper.readTree(body);
         } catch (RuntimeException e) {
             throw new LlmException(LlmException.Kind.UNPARSEABLE,
-                "响应不是合法 JSON：" + preview(body), -1, e);
+                "响应不是合法 JSON，请检查模型接口地址和协议", -1, e);
         }
     }
 
@@ -705,6 +777,13 @@ public class OpenAiCompatibleClient implements LlmClient {
     }
 
     private String extractErrorMessage(String body) {
+        String msg = errorText(body);
+        String key = apiKeyValue();
+        if (key != null && !key.isBlank()) msg = msg.replace(key, "[已隐藏]");
+        return preview(msg.replaceAll("(?i)(?:Bearer\\s+|(?:sk|xai)-)[a-z0-9_.*/+~-]+", "[已隐藏]"));
+    }
+
+    private String errorText(String body) {
         if (body == null || body.isBlank()) {
             return "（响应体为空）";
         }
@@ -723,7 +802,7 @@ public class OpenAiCompatibleClient implements LlmClient {
             }
         } catch (RuntimeException ignored) {
         }
-        return preview(body);
+        return body;
     }
 
     private static String preview(String s) {

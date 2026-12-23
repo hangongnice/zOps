@@ -56,7 +56,7 @@ class TerminalAiServiceTest {
         assertEquals("@ai 找大文件",
             TerminalAiService.normalizeLine("root@debian:~# @ai 找大文件", "@ai"));
         assertEquals("@ai 找大文件",
-            TerminalAiService.normalizeLine("hangong@web:~$ @ai 找大文件", "@ai"));
+            TerminalAiService.normalizeLine("demoops@web:~$ @ai 找大文件", "@ai"));
         // 切不出提示符就原样返回，交给前缀判定，宁可不动
         assertEquals("echo @ai", TerminalAiService.normalizeLine("echo @ai", "@ai"));
     }

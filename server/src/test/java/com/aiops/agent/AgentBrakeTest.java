@@ -238,6 +238,22 @@ class AgentBrakeTest {
     }
 
     @Test
+    void multiHostDedupUsesResolvedSetRegardlessOfOrder() {
+        var first = new ExecOnMultipleHostsTool.Pre(GuardDecision.readOnly(), false, List.of(1L, 2L), "A");
+        var second = new ExecOnMultipleHostsTool.Pre(GuardDecision.readOnly(), false, List.of(3L, 4L), "B");
+        var reordered = new ExecOnMultipleHostsTool.Pre(GuardDecision.readOnly(), false, List.of(2L, 1L), "A");
+        when(multiExecTool.preCheck(any(), any())).thenReturn(first, second, reordered);
+        when(multiExecTool.executeAuthorized(any(), any(), any(), any()))
+            .thenReturn(new ExecOnMultipleHostsTool.Result(false, null, "ok"));
+        var call = toolCall("exec_on_multiple_hosts", "uptime");
+        when(rawClient.postStream(anyString(), any(), any(), any()))
+            .thenReturn(call, call, call, finalAnswer("完成"));
+        loopWith(new AppProperties.Agent()).run(history("检查两组"), new ToolContext("admin", 1L), e -> {}, null);
+        verify(multiExecTool, times(2)).executeAuthorized(any(), any(), any(), any());
+        verify(multiExecTool).executeAuthorized(any(), any(), org.mockito.ArgumentMatchers.same(second), any());
+    }
+
+    @Test
     @DisplayName("重复的主机列举会被拦下，不会空转")
     void repeatedListHostsIsBlocked() {
         AppProperties.Agent p = new AppProperties.Agent();

@@ -77,7 +77,7 @@ const FAULT_101_EVIDENCE = nl([
 
 const FAULT_101_FIX = nl([
   'docker update --memory 2g --memory-swap 3g app-gateway && docker restart app-gateway',
-  'sed -i "s/-Xmx768m/-Xmx2g/" /home/hangong/app/deploy/app.env && grep -n "Xmx" /home/hangong/app/deploy/app.env',
+  'sed -i "s/-Xmx768m/-Xmx2g/" /home/demoops/app/deploy/app.env && grep -n "Xmx" /home/demoops/app/deploy/app.env',
 ])
 
 const FAULT_101_VERIFY = nl([

@@ -546,7 +546,7 @@ export function useSettingsLlm(notifySaved: (key: SettingsDraftKey) => void) {
       if (request !== testRequest || modelDirty.value) return
       if (r.code === 0) {
         myLlmTest.value = r.data
-        myModels.value = r.data.models || []
+        if (r.data.models) myModels.value = r.data.models
       } else {
         ElMessage.error(r.message)
       }
@@ -562,7 +562,8 @@ export function useSettingsLlm(notifySaved: (key: SettingsDraftKey) => void) {
     if (!provider || myLlmForm.provider !== provider || connectionDirty.value || myLlmSaving.value) return
     try {
       await ElMessageBox.confirm(
-        '清除当前厂商已保存的 API Key？之后的模型调用按剩余个人或平台配置处理。',
+        `清除 ${providerName(provider)} 已保存的 API Key？`
+          + (provider === 'custom' ? '自定义接口地址也会清除。' : '') + '其他厂商配置不变。',
         '清除我保存的 Key',
         { type: 'warning', confirmButtonText: '确定清除', cancelButtonText: '取消' },
       )
@@ -572,7 +573,7 @@ export function useSettingsLlm(notifySaved: (key: SettingsDraftKey) => void) {
     if (provider !== myLlm.value?.provider || provider !== myLlmForm.provider || connectionDirty.value || myLlmSaving.value) return
     myLlmSaving.value = true
     try {
-      const r = await clearMyLlmKey()
+      const r = await clearMyLlmKey(provider)
       if (r.code !== 0) throw new Error(r.message || '清除密钥失败')
       applySnapshot(r.data)
       await loadMyModels()

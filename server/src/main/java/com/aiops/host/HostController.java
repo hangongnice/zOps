@@ -151,7 +151,9 @@ public class HostController {
             && !body.observedFp().trim().equals(confirmed)) {
             throw new BizException(400, "保存的指纹和刚刚探测到的不一致，请重新探测后再确认");
         }
-        hostService.recordConnectInfo(id, body.hostKeyType(), confirmed, null);
+        hostService.confirmFingerprint(id, u.getUsername(),
+            body.expectedHost() == null ? h.getHost() : body.expectedHost(),
+            body.expectedPort() == null ? h.getPort() : body.expectedPort(), body.hostKeyType(), confirmed);
         audit.recordForHost(h, u.getUsername(), "[主机指纹] " + h.getName() + " " + confirmed,
             CommandAudit.SOURCE_SYSTEM, true, null, null, null, null, 0);
         return ApiResponse.ok(Map.of("hostKeyFp", confirmed));
@@ -164,6 +166,7 @@ public class HostController {
         Host h = hostService.require(id);
         // 与执行/改/删同一把尺子：不能借测试接口探测别人的主机。
         hostService.assertCanUse(h, u.getUsername());
+        h.requireFingerprint();
         String password = hostService.decryptPassword(h);
 
         // 凭据解不开也要给「连接失败 + 原因」卡片，而不是一个 500。
@@ -215,7 +218,7 @@ public class HostController {
             String hostKeyFp,
             /** 刚才探测接口返回的那个值；用来防止请求被中途改写 */
             String observedFp,
-            String hostKeyType
+            String hostKeyType, String expectedHost, Integer expectedPort
     ) {
         @Override public String toString() { return "FingerprintRequest"; }
     }

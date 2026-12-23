@@ -18,7 +18,7 @@ class RequestContractPropertyTest {
         Map.entry(com.aiops.team.TeamApprovalController.AiPolicyRequest.class, "enabled evaluationMode actionMode scheduleCron activeHours maxAutoRisk policyPrompt allowPatterns blockPatterns allowedHostIds autoApproveVmQuota vmQuotaRules notifyOnAutoApprove notifyOnEscalate"),
         Map.entry(com.aiops.collaboration.CollaborationController.UnlockRequest.class, "resourceType resourceId"),
         Map.entry(com.aiops.user.UserController.UpdateProfileRequest.class, "nickname"),
-        Map.entry(com.aiops.host.HostController.FingerprintRequest.class, "hostKeyFp observedFp hostKeyType"),
+        Map.entry(com.aiops.host.HostController.FingerprintRequest.class, "hostKeyFp observedFp hostKeyType expectedHost expectedPort"),
         Map.entry(com.aiops.memory.MemoryController.FaultToggleRequest.class, "enabled"),
         Map.entry(com.aiops.memory.MemoryController.ManualFaultRequest.class, "symptom rootCause fixCommand verifyCommand"),
         Map.entry(com.aiops.notice.NoticeController.BroadcastPayload.class, "title content"),
@@ -33,7 +33,8 @@ class RequestContractPropertyTest {
                 var body = new LinkedHashMap<String, Object>();
                 for (String name : spec.getValue().split(" ")) {
                     Class<?> field = type.getDeclaredField(name).getType();
-                    Object value = field == Long.class ? id
+                    Object value = field == Integer.class ? 2222
+                        : field == Long.class ? id
                         : field == Boolean.class ? id % 2 == 0
                         : field == List.class ? List.of(id, 2L)
                         : field.isEnum() ? field.getEnumConstants()[0].toString() : "测试-" + name;
@@ -46,6 +47,15 @@ class RequestContractPropertyTest {
                 assertEquals(spec.getValue().split(" ").length, mapper.valueToTree(blank).size());
             }
         }
+    }
+
+    @Test void legacyFingerprintRequestStillAcceptsThreeFields() throws Exception {
+        var request = new ObjectMapper().readValue("""
+            {"hostKeyFp":"fp","observedFp":"fp","hostKeyType":"ssh-ed25519"}
+            """, com.aiops.host.HostController.FingerprintRequest.class);
+        assertEquals("fp", request.hostKeyFp());
+        assertNull(request.expectedHost());
+        assertNull(request.expectedPort());
     }
 
     @Test void requestValidationStillRejectsMissingAndOversizedFields() throws Exception {

@@ -76,6 +76,7 @@ class InspectionVisibilityIntegrationTest {
     @Test
     void latestKeepsEveryPolicyAndHostBeyondHistoryWindow() {
         InspectionPolicy old = policy("alice", 701L);
+        assertEquals(0L, runs.lastRunId(old.getId()));
         InspectionRun original = run(old, 701L, "older host still broken");
         InspectionPolicy noisy = policy("alice", 702L);
         for (int i = 0; i < 105; i++) run(noisy, 702L, "busy history");
@@ -84,6 +85,8 @@ class InspectionVisibilityIntegrationTest {
         normal.setStatus(InspectionRun.STATUS_NORMAL); runs.saveAndFlush(normal);
         InspectionRun running = run(old, 701L, "pending");
         running.setStatus(InspectionRun.STATUS_RUNNING); runs.saveAndFlush(running);
+        assertEquals(running.getId().longValue(), runs.lastRunId(old.getId()));
+        assertEquals(normal.getId().longValue(), runs.lastRunId(healthy.getId()));
         assertEquals(3, runs.latestByPolicyAndHost("alice", false).size());
         assertTrue(runs.latestByPolicyAndHost("alice", false).stream().anyMatch(r -> r.getId().equals(original.getId())));
         assertTrue(runs.latestByPolicyAndHost("bob", false).isEmpty());

@@ -131,11 +131,11 @@ describe('通知中心的写操作以服务端 code 为准', () => {
   })
 
   it('突出账号、主机、命令和风险词，同时保持正文原样并转义 HTML', async () => {
-    const content = '账号 [hangong] 执行了高危命令：主机 #15 · systemd-detect-virt（硬拒绝）。\n原始判定：命令 \'systemd-detect-virt\' 被拦截。<img src=x onerror=alert(1)>'
+    const content = '账号 [demoops] 执行了高危命令：主机 #15 · systemd-detect-virt（硬拒绝）。\n原始判定：命令 \'systemd-detect-virt\' 被拦截。<img src=x onerror=alert(1)>'
     const wrapper = await page([{ ...item(1), content }])
     const body = wrapper.get('.notification-text')
     expect(body.element.textContent).toBe(content)
-    expect(body.get('.notification-key.account').text()).toBe('账号 [hangong]')
+    expect(body.get('.notification-key.account').text()).toBe('账号 [demoops]')
     expect(body.get('.notification-key.asset').text()).toBe('主机 #15')
     expect(body.findAll('.notification-key.command').map((part) => part.text())).toEqual([
       '· systemd-detect-virt', "'systemd-detect-virt'",

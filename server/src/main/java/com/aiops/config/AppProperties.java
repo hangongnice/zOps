@@ -69,7 +69,7 @@ public class AppProperties {
     public static class Agent {
         private static final Logger log = LoggerFactory.getLogger(Agent.class);
         @Getter @Setter
-        private int maxRounds = 0;
+        private int maxRounds = 32;
         @Getter @Setter
         private int maxTotalSeconds = 1800;
         @Getter @Setter

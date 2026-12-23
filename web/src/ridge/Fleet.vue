@@ -15,7 +15,7 @@ import {workspaceKey} from '@/utils/workspace'
 import {cycle,compareHosts,type Column,type SortRule} from './ordering'
 import RIcon from './RIcon.vue'
 const props=defineProps<{rows:HostSummary[];history?:Map<number,LiveSample[]>;groups?:HostGroup[];assets?:Host[];ownership?:(id:number)=>string;short?:boolean;canUse?:(id:number)=>boolean;canEdit?:(id:number)=>boolean}>()
-const emit=defineEmits<{edit:[id:number],create:[]}>()
+const emit=defineEmits<{edit:[id:number],create:[],fingerprint:[id:number]}>()
 const router=useRouter(),auth=useAuthStore()
 const key=workspaceKey('ridge.favorites.'+auth.username)
 const fav=ref<number[]>([])
@@ -37,8 +37,9 @@ function announce(k:Column){
  return !rank(k)?title+'，点击排序':title+'，第 '+rank(k)+' 排序，'+(sort.value[rank(k)-1].asc?'升序':'降序')
 }
 const members=computed(()=>new Set(props.groups?.find(g=>g.id===group.value)?.hostIds||[]))
+const pending=computed(()=>new Set(props.assets?.filter(h=>!h.hostKeyFp).map(h=>h.id)))
 const context=computed(()=>props.rows.filter(h=>(group.value==null||members.value.has(h.hostId))&&(!onlyStar.value||favorites.value.has(h.hostId))))
-function matches(h:HostSummary,k:string){return k==='all'||(k==='alarm'?h.openAlerts>0:h.status===k)}
+function matches(h:HostSummary,k:string){return k==='all'||(k==='alarm'?h.openAlerts>0:(pending.value.has(h.hostId)?'unknown':h.status)===k)}
 const list=computed(()=>{
  const s=query.value.trim().toLowerCase()
  const data=context.value.filter(h=>matches(h,filter.value)&&[h.name,h.address].join(' ').toLowerCase().includes(s))
@@ -103,8 +104,12 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
   </div>
   <div v-for="h in section" :key="h.hostId" class="rz-hrow record" @click="detail(h.hostId)">
    <button class="rz-host" :title="h.name+' '+h.address" @click.stop="detail(h.hostId)"><RIcon name="server"/><span>{{h.name}}<small class="fleet-endpoint" :aria-label="h.address"><span>{{splitAddress(h.address)[0]}}</span><span>{{splitAddress(h.address)[1]}}</span></small><small v-if="ownership" class="fleet-owner" :title="ownership(h.hostId)">{{ ownership(h.hostId) }}</small></span></button>
-   <span class="host-health" :title="statusName(h.status)+(h.stale?' · 数据过期或探测状态未知':'')">
-    <span class="rz-state" :class="h.status">{{statusName(h.status)}}</span>
+   <span class="host-health" :title="pending.has(h.hostId)?undefined:statusName(h.status)+(h.stale?' · 数据过期或探测状态未知':'')">
+    <template v-if="pending.has(h.hostId)">
+     <button v-if="canEdit?.(h.hostId)" type="button" class="rz-state unknown" title="获取并确认 SSH 指纹" @click.stop="emit('fingerprint', h.hostId)">待确认指纹</button>
+     <span v-else class="rz-state unknown">待确认指纹</span>
+    </template>
+    <span v-else class="rz-state" :class="h.status">{{statusName(h.status)}}</span>
     <span v-if="h.openAlerts" class="host-warning">告警 {{h.openAlerts}}</span>
    </span>
    <span class="rz-bar" v-for="(k,i) in keys" :key="k" :data-label="['CPU','内存','磁盘'][i]" :class="[k,{hot:(h[k]??0)>=85}]">

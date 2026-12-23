@@ -24,10 +24,36 @@ class HostSshAuthTest {
         host = new Host(); host.setId(1L); host.setName("fixture"); host.setHost("10.0.0.1");
         host.setUsername("root"); host.setCreatedBy("alice"); host.setPasswordEnc("enc:old");
         host.setHostKeyFp("SHA256:" + "A".repeat(43));
+        when(repo.lockById(1L)).thenReturn(Optional.of(host));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "events",
+            mock(org.springframework.context.ApplicationEventPublisher.class));
         when(repo.findById(1L)).thenReturn(Optional.of(host));
         when(repo.save(any())).thenAnswer(a -> a.getArgument(0));
         when(crypto.encrypt(any())).thenAnswer(a -> "enc:" + a.getArgument(0));
         when(crypto.decrypt(any())).thenAnswer(a -> ((String) a.getArgument(0)).substring(4));
+    }
+
+    @Test void changedPortDoesNotReuseOldFingerprintOrOfflineState() {
+        var req = request();
+        req.setPort(2222);
+        req.setHostKeyFp(host.getHostKeyFp());
+        host.setStatus(Host.STATUS_OFFLINE);
+        host.recordProbeFailures(3);
+        service.update(1L, req, "alice");
+        assertNull(host.getHostKeyFp());
+        assertEquals(Host.STATUS_UNKNOWN, host.getStatus());
+        assertEquals(0, host.probeFailures());
+    }
+
+    @Test void staleConfirmationCannotRestoreOldPortFingerprint() {
+        var req = request();
+        req.setPort(2222);
+        String previous = host.getHostKeyFp();
+        service.update(1L, req, "alice");
+        var error = assertThrows(BizException.class, () ->
+            service.confirmFingerprint(1L, "alice", host.getHost(), 22, "ssh-ed25519", previous));
+        assertEquals(409, error.getCode());
+        assertNull(host.getHostKeyFp());
     }
 
     private HostService.HostRequest request() {
@@ -71,7 +97,6 @@ class HostSshAuthTest {
     }
 
     @Test void fingerprintAloneDoesNotVerifyAndEditedConfigurationInvalidatesOldResults() {
-        when(repo.lockById(1L)).thenReturn(Optional.of(host));
         assertNull(service.get(1L).sshVerifiedAt());
         service.recordConnectInfo(1L, "ssh-rsa", host.getHostKeyFp(), null);
         assertNull(service.get(1L).sshVerifiedAt());

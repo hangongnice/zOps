@@ -78,8 +78,8 @@ public class HostProbeService {
         try {
             Map<Long, Long> periods = new LinkedHashMap<>();
             if (enabled()) {
-                for (Object[] row : repo.idAndName()) {
-                    periods.put(((Number) row[0]).longValue(), Math.max(1_000L, intervalMs));
+                for (Long id : repo.pollableHostIds()) {
+                    periods.put(id, Math.max(1_000L, intervalMs));
                 }
                 lastAttempt.keySet().retainAll(periods.keySet());
             }
@@ -108,6 +108,7 @@ public class HostProbeService {
     /** 探测一台并回写；返回是否在线。给手动「测试」按钮之外的资产详情页用。 */
     public Map<String, Object> probeOne(Long hostId, String operator) {
         Host h = hostService.require(hostId);
+        h.requireFingerprint();
         /*
          * 许可在 try 之外获取：拿不到时直接抛 429，不能被下面的 finally
          * 当成一次失败的探测写进审计。拿到许可后才开始计时。
@@ -173,7 +174,7 @@ public class HostProbeService {
             if (leases != null && lease == null) return Outcome.DEFERRED;
             try {
                 Host h = snapshot == null ? repo.findById(id).orElse(null) : snapshot;
-                if (h == null || Thread.currentThread().isInterrupted()) return Outcome.DEFERRED;
+                if (h == null || !h.hasFingerprint() || Thread.currentThread().isInterrupted()) return Outcome.DEFERRED;
                 // 集群其他节点可能已经完成探测，取得租约后再读最近一次实际结果。
                 if (snapshot == null && lease != null && h.getLastCheckAt() != null
                         && h.getLastCheckAt().plusMillis(periodMs).isAfter(Instant.now())) {

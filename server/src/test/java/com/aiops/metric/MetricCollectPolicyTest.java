@@ -84,6 +84,7 @@ class MetricCollectPolicyTest {
         service.setSettings(settings);
 
         host = new Host();
+        host.setHostKeyFp("SHA256:" + "A".repeat(43));
         host.setId(1L);
         host.setName("web-01");
         host.setHost("10.0.0.1");
@@ -265,7 +266,7 @@ class MetricCollectPolicyTest {
     @DisplayName("固定次序的 30 台主机在容量不足时轮转，线程和队列保持有界")
     void fixedOrderDoesNotStarveWhenTheQueueIsFull() {
         var hosts = new ArrayList<Host>();
-        for (long id = 1; id <= 30; id++) { Host h = new Host(); h.setId(id); h.setName("host-" + id); hosts.add(h); }
+        for (long id = 1; id <= 30; id++) { Host h = new Host(); h.setHostKeyFp(host.getHostKeyFp()); h.setId(id); h.setName("host-" + id); hosts.add(h); }
         when(hostRepo.findAll()).thenReturn(hosts);
         when(settings.get(anyLong())).thenReturn(new MetricSettingsService.Settings(true, 7, 10, "all", "all"));
         var attempts = new java.util.concurrent.ConcurrentHashMap<Long, Long>();

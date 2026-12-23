@@ -89,6 +89,26 @@ class HostTeamAccessTest {
     }
 
     @Test
+    void operatorSeesSamePermissionsAfterCreatingOrMovingHostIntoTeam() {
+        bobHasRole(TeamRole.OPERATOR);
+        var request = new HostService.HostRequest("test", "10.0.0.2", 22, "root", "pw", null);
+        request.setTeamId(TEAM_ID);
+        when(crypto.encrypt("pw")).thenReturn("enc");
+        when(repo.save(org.mockito.ArgumentMatchers.any(Host.class))).thenAnswer(call -> call.getArgument(0));
+        var created = service.create(request, "bob");
+        assertEquals(false, created.canManage());
+        assertEquals(true, created.canWriteManaged());
+
+        teamHost.setTeamId(null);
+        teamHost.setCreatedBy("bob");
+        when(repo.lockById(100L)).thenReturn(Optional.of(teamHost));
+        when(repo.findById(100L)).thenReturn(Optional.of(teamHost));
+        var moved = service.update(100L, request, "bob");
+        assertEquals(false, moved.canManage());
+        assertEquals(moved, service.getForViewer(100L, "bob"));
+    }
+
+    @Test
     void admin_canManage() {
         bobHasRole(TeamRole.ADMIN);
 

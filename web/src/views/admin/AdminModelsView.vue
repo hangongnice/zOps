@@ -195,6 +195,7 @@ const freeTestHint = computed(() => {
   if (t.ok) {
     const parts = [
       `连接正常：${t.currentModel || freeForm.model}`,
+      t.hint || '',
       t.count ? `${t.count} 个可用模型` : '',
       t.durationMs ? `${t.durationMs} ms` : '',
     ].filter(Boolean)

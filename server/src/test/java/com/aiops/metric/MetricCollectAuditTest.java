@@ -80,6 +80,7 @@ class MetricCollectAuditTest {
             config, alertEngine, audit);
 
         host = new Host();
+        host.setHostKeyFp("SHA256:" + "A".repeat(43));
         host.setId(HOST_ID);
         host.setName("metric-target");
         host.setHost("127.0.0.1");

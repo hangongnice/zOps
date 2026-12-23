@@ -72,6 +72,7 @@ class AlertEngineTransactionIntegrationTest {
         owner = user("alert_owner_" + n, SysUser.ROLE_USER);
 
         host = new Host();
+        host.setHostKeyFp("SHA256:" + "A".repeat(43));
         host.setName("alert-host-" + n);
         host.setHost("10.20.30." + (n % 200 + 1));
         host.setPort(22);
@@ -205,6 +206,29 @@ class AlertEngineTransactionIntegrationTest {
         hostService.recordProbe(host.getId(), true, null);
         assertEquals(before + 2, alertNotices());
         assertEquals(0, alerts.countByHostIdAndStatusNot(host.getId(), OpsAlert.STATUS_RESOLVED));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {22, 2222})
+    void resettingFingerprintEndsOldProbeAlertWithoutRecoveryNotification(int port) {
+        Long id = host.getId();
+        String operator = owner.getUsername();
+        for (int i = 0; i < 3; i++) hostService.recordProbe(id, false, "SSH 连接超时");
+        assertEquals(1, alerts.countByHostIdAndStatusNot(id, OpsAlert.STATUS_RESOLVED));
+        assertTrue(hosts.pollableHostIds().contains(id));
+        long before = alertNotices();
+
+        var request = new com.aiops.host.HostService.HostRequest(host.getName(), host.getHost(),
+            port, host.getUsername(), "", null);
+        request.setHostKeyFp("");
+        hostService.update(id, request, operator);
+        assertEquals(0, alerts.countByHostIdAndStatusNot(id, OpsAlert.STATUS_RESOLVED));
+        assertTrue(!hosts.pollableHostIds().contains(id));
+        hostService.confirmFingerprint(id, operator, host.getHost(), port, "ssh-ed25519", host.getHostKeyFp());
+        assertTrue(hosts.pollableHostIds().contains(id));
+        hostService.recordProbe(id, true, null);
+        hostService.recordProbe(id, true, null);
+        assertEquals(before, alertNotices());
     }
 
     private long alertNotices() {

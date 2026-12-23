@@ -17,7 +17,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.TreeSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -78,7 +80,7 @@ public class ToolExecutionDispatcher {
         emitToolResult(emit, callId, ExecCommandTool.NAME, result);
         return renderExec(result);
     }
-    ToolStep runToolCalls(List<Msg> history, JsonNode toolCalls, ToolContext ctx,
+    ToolStep runToolCalls(List<Msg> history, JsonNode toolCalls, List<Map<String, Object>> arguments, ToolContext ctx,
                                  Consumer<AgentEvent> emit, ApprovalHandler approver,
                                  Map<String, AgentTool> tools, List<String> duplicateGuard,
                                  long start, boolean fixExecuted) {
@@ -91,15 +93,8 @@ public class ToolExecutionDispatcher {
             JsonNode call = toolCalls.get(callIndex);
             String callId = call.path("id").asText("");
             String fnName = call.path("function").path("name").asText("");
-            String argsJson = call.path("function").path("arguments").asText("{}");
-
-            Map<String, Object> args = parseArgs(argsJson);
+            Map<String, Object> args = arguments.get(callIndex);
             AgentTool tool = tools.get(fnName);
-
-            if (tool == null) {
-                history.add(Msg.tool(callId, "没有名为 " + fnName + " 的工具"));
-                continue;
-            }
 
             ToolStep step;
             if (fnName.equals(ExecCommandTool.NAME)) {
@@ -333,15 +328,6 @@ public class ToolExecutionDispatcher {
         String command = String.valueOf(args.getOrDefault("command", ""));
         String purpose = String.valueOf(args.getOrDefault("purpose", ""));
 
-        String key = fnName + "::" + command;
-        if (duplicateGuard.contains(key)) {
-            history.add(Msg.tool(callId,
-                "你刚刚已经对全部机器执行过同一条命令了，结果就在上面的对话里。"
-                    + "请基于已有结果继续，或者换一条更有用的命令。"));
-            return new ToolStep(null, fixExecuted);
-        }
-        duplicateGuard.add(key);
-
         ExecOnMultipleHostsTool.Pre pre = multiExecTool.preCheck(args, ctx);
 
         if (pre.hardBlocked()) {
@@ -352,6 +338,13 @@ public class ToolExecutionDispatcher {
                 "这条命令被硬性禁止，没有在任何主机上执行：" + pre.reason()));
             return new ToolStep(null, fixExecuted);
         }
+
+        String key = fnName + "::" + new TreeSet<>(pre.getHostIds()) + "::" + command;
+        if (duplicateGuard.contains(key)) {
+            history.add(Msg.tool(callId, "刚刚已对相同目标主机执行过这条命令，请基于已有结果继续。"));
+            return new ToolStep(null, fixExecuted);
+        }
+        duplicateGuard.add(key);
 
         // 批量通道只允许只读命令（非只读在 preCheck 里就被硬拒），
         // 因此这里没有「需审批」的中间态。
@@ -437,16 +430,28 @@ public class ToolExecutionDispatcher {
             emit.accept(new AgentEvent.ToolResult(callId, name, null, false, 0, "", "", result));
         }
     }
-    private Map<String, Object> parseArgs(String argsJson) {
-        try {
-            JsonNode n = mapper.readTree(argsJson);
-            Map<String, Object> out = new LinkedHashMap<>();
-            n.properties().forEach(e -> out.put(e.getKey(), nodeToJava(e.getValue())));
-            return out;
-        } catch (RuntimeException e) {
-            log.warn("模型给出的工具参数解析失败");
-            return Map.of();
+
+    // 先校验整批，避免执行了前面的变更才发现后面的调用残缺。
+    List<Map<String, Object>> parseBatch(JsonNode calls, Map<String, AgentTool> tools) {
+        var ids = new HashSet<String>();
+        var arguments = new ArrayList<Map<String, Object>>(calls.size());
+        for (JsonNode call : calls) {
+            String id = call.path("id").asText("");
+            JsonNode function = call.path("function");
+            AgentTool tool = tools.get(function.path("name").asText(""));
+            if (id.isBlank() || !ids.add(id) || tool == null || !function.path("arguments").isString()) return List.of();
+            JsonNode params;
+            try {
+                params = mapper.readTree(function.path("arguments").asText());
+            } catch (tools.jackson.core.JacksonException e) {
+                return List.of();
+            }
+            if (!params.isObject() || tool.requiredParams().stream().anyMatch(key -> !params.hasNonNull(key))) return List.of();
+            Map<String, Object> args = new LinkedHashMap<>();
+            params.properties().forEach(e -> args.put(e.getKey(), nodeToJava(e.getValue())));
+            arguments.add(args);
         }
+        return arguments;
     }
 
     private Object nodeToJava(JsonNode n) {

@@ -67,6 +67,99 @@ class OpenAiCompatibleClientTargetTest {
         server.start();
     }
 
+    @Test
+    void deniedCatalogStillTestsChatAndRedactsKey() throws Exception {
+        server.removeContext("/models");
+        server.createContext("/models", exchange -> {
+            byte[] body = "{\"error\":{\"message\":\"denied target-key\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(403, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+        });
+        LlmTargetContext.set(new LlmTargetContext.Target("custom", "target-model", "target-key", baseUrl));
+        var req = new org.springframework.mock.web.MockHttpServletRequest();
+        var user = new com.aiops.user.SysUser();
+        user.setId(123L);
+        req.setAttribute(com.aiops.security.AuthInterceptor.ATTR_USER, user);
+        var client = client();
+        try {
+            var controller = new LlmConfigController(llmConfig, client, null, null, quota, null, null);
+            var result = controller.testMy(req).getData();
+            assertEquals(true, result.get("ok"));
+            assertEquals("pong", result.get("chatReply"));
+            assertTrue(result.get("hint").toString().contains("403"));
+            assertTrue(!result.toString().contains("target-key"));
+            assertEquals(1, bodies.size());
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void gpt6StreamsToolsAndReplaysResultsWithoutServerStorage() throws Exception {
+        String tool = """
+            {"status":"completed","output":[{"type":"reasoning","encrypted_content":"opaque","summary":[]},
+              {"type":"function_call","status":"completed","call_id":"call_1","name":"list_hosts","arguments":"{}"}],
+              "usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14}}
+            """.replace("\n", "");
+        String answer = """
+            {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}]}
+            """.trim();
+        server.createContext("/responses", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            bodies.add(body);
+            if (!mapper.readTree(body).path("stream").asBoolean(false)) {
+                respond(exchange, answer);
+                return;
+            }
+            boolean second = body.contains("function_call_output");
+            String delta = second ? "data: {\"type\":\"response.output_text.delta\",\"delta\":\"pong\"}\n\n" : "";
+            respond(exchange, delta + "data: {\"type\":\"response.completed\",\"response\":" + (second ? answer : tool) + "}\n\n");
+        });
+        when(llmConfig.provider()).thenReturn("openai");
+        when(llmConfig.model()).thenReturn("gpt-6.3-astra");
+        var client = client();
+        try (var presets = org.mockito.Mockito.mockStatic(LlmConfigService.ProviderPreset.class)) {
+            presets.when(() -> LlmConfigService.ProviderPreset.byId("openai")).thenReturn(
+                new LlmConfigService.ProviderPreset("openai", "test", baseUrl, "", true, "", java.util.Map.of()));
+            assertEquals("pong", client.chat(List.of(LlmClient.ChatMessage.user("ping"))));
+            var payload = (tools.jackson.databind.node.ObjectNode) mapper.readTree("""
+                {"model":"gpt-6.3-astra","reasoning_effort":"max","temperature":0.1,"max_tokens":4096,
+                 "messages":[{"role":"user","content":[{"type":"text","text":"check"},{"type":"image_url","image_url":{"url":"data:image/png;base64,YQ=="}}]}],
+                 "tools":[{"type":"function","function":{"name":"list_hosts","parameters":{"type":"object"}}}]}
+                """);
+            var first = client.postStream("/chat/completions", payload, null, null);
+            var sent = mapper.readTree(bodies.get(1));
+            assertEquals("max", sent.at("/reasoning/effort").asText());
+            assertEquals(4096, sent.path("max_output_tokens").asInt());
+            assertEquals("list_hosts", sent.at("/tools/0/name").asText());
+            assertEquals("input_image", sent.at("/input/0/content/1/type").asText());
+            assertTrue(!sent.has("temperature") && !sent.has("stream_options") && !sent.path("store").asBoolean(true));
+            assertEquals(14, first.at("/usage/total_tokens").asInt());
+            var msg = first.at("/choices/0/message");
+            assertEquals("call_1", msg.at("/tool_calls/0/id").asText());
+            var messages = (tools.jackson.databind.node.ArrayNode) payload.path("messages");
+            messages.add(msg);
+            messages.addObject().put("role", "tool").put("tool_call_id", "call_1").put("content", "ok");
+            var visible = new StringBuilder();
+            var second = client.postStream("/chat/completions", payload, null, delta -> visible.append(delta.content()));
+            assertEquals("pong", visible.toString());
+            assertEquals("pong", second.at("/choices/0/message/content").asText());
+            var replay = mapper.readTree(bodies.get(2)).path("input");
+            assertEquals("opaque", replay.at("/1/encrypted_content").asText());
+            assertEquals("call_1", replay.at("/3/call_id").asText());
+            assertEquals("ok", replay.at("/3/output").asText());
+            var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+            var partial = client.postStream("/chat/completions", payload, cancelled::get, delta -> cancelled.set(true));
+            assertTrue(cancelled.get());
+            assertEquals("pong", partial.at("/choices/0/message/content").asText());
+            assertTrue(!partial.at("/choices/0/message").has("tool_calls"));
+            org.junit.jupiter.api.Assertions.assertThrows(LlmClient.LlmException.class,
+                () -> OpenAiResponses.result(mapper.readTree(tool.replace("completed", "incomplete"))));
+        } finally {
+            client.close();
+        }
+    }
+
     @AfterEach
     void tearDown() {
         LlmTargetContext.clear();

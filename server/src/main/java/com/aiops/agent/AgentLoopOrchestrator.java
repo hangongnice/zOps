@@ -186,9 +186,15 @@ public class AgentLoopOrchestrator {
                 return finalText;
             }
 
+            var arguments = "tool_calls".equals(finishReason) ? dispatcher.parseBatch(toolCalls, tools) : null;
+            if (arguments == null || arguments.isEmpty()) {
+                String reason = "模型工具请求不完整或参数无效，本批工具均未执行，请重试。";
+                emit.accept(new AgentEvent.Failed(reason));
+                return reason;
+            }
             recordAssistant(history, message);
 
-            ToolStep toolStep = dispatcher.runToolCalls(history, toolCalls, ctx, emit, approver,
+            ToolStep toolStep = dispatcher.runToolCalls(history, toolCalls, arguments, ctx, emit, approver,
                 tools, duplicateGuard, start, fixExecuted);
             fixExecuted = toolStep.fixExecuted();
             if (toolStep.stopReason() != null) {
@@ -615,6 +621,7 @@ public class AgentLoopOrchestrator {
         JsonNode tc = message.path("tool_calls");
         if (tc.isArray() && !tc.isEmpty()) {
             m.toolCallsJson = tc.toString();
+            m.responseOutput = message.get("_responseOutput");
         }
 
         String reasoning = message.path("reasoning_content").asText("");

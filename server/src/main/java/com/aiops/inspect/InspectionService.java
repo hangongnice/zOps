@@ -73,7 +73,7 @@ public class InspectionService {
             InspectionPolicy existing = matchingCreation(req, operator, key);
             if (existing != null) return existing;
         }
-        assertHostsUsable(req.getHostIds(), operator);
+        assertHostsUsable(req, operator);
         InspectionPolicy p = new InspectionPolicy();
         apply(p, req);
         p.setCreatedBy(operator);
@@ -130,7 +130,7 @@ public class InspectionService {
     public InspectionPolicy update(Long id, InspectionPolicy req, String operator) {
         InspectionPolicy p = requireOwned(id, operator);
         validate(req);
-        assertHostsUsable(req.getHostIds(), operator);
+        assertHostsUsable(req, operator);
         apply(p, req);
         return repo.save(p);
     }
@@ -202,9 +202,11 @@ public class InspectionService {
         }
     }
 
-    private void assertHostsUsable(String rawHostIds, String operator) {
-        for (Long hostId : parseHostIds(rawHostIds)) {
-            hostService.assertCanUse(hostService.require(hostId), operator);
+    private void assertHostsUsable(InspectionPolicy req, String operator) {
+        for (Long hostId : parseHostIds(req.getHostIds())) {
+            var host = hostService.require(hostId);
+            hostService.assertCanUse(host, operator);
+            if (!Integer.valueOf(0).equals(req.getEnabled())) host.requireFingerprint();
         }
     }
 

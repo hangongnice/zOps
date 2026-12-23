@@ -42,6 +42,7 @@ const HOST = (id: number, name: string) => ({
   host: `10.0.0.${id}`,
   port: 22,
   username: 'ops',
+  hostKeyFp: 'fixture',
   osDesc: null,
   env: null,
   room: null,

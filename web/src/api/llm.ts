@@ -91,6 +91,7 @@ export const toggleWebSearch = (enabled: boolean) =>
 // 拉模型列表在服务端同样按 llm.timeout-seconds（默认 60 秒）等上游，
 // 用全局默认的 15 秒会先超时，用户看到「请求超时」而服务端还在正常等。
 const MODELS_TIMEOUT = 65_000
+const MODEL_TEST_TIMEOUT = 70_000
 
 // ---------------- 普通用户自己的模型配置（只影响本人） ----------------
 
@@ -114,11 +115,11 @@ export const resetMyLlmProvider = (provider: string) =>
 export const importMyLlmFromGlobal = () =>
   http.post<never, ApiResult<LlmConfig>>('/llm/my/import-global')
 
-export const clearMyLlmKey = () =>
-  http.post<never, ApiResult<LlmConfig>>('/llm/my/clear-key')
+export const clearMyLlmKey = (provider: string) =>
+  http.post<never, ApiResult<LlmConfig>>('/llm/my/clear-key', undefined, { params: { provider } })
 
 export const testMyLlm = () =>
-  http.post<never, ApiResult<LlmTestResult>>('/llm/my/test', null, { timeout: 70000 })
+  http.post<never, ApiResult<LlmTestResult>>('/llm/my/test', null, { timeout: MODEL_TEST_TIMEOUT })
 
 export const listMyLlmModels = (draft?: { provider: string; apiKey?: string; customBaseUrl?: string }) =>
   http.post<never, ApiResult<{
@@ -224,7 +225,7 @@ export const testFreeLlmConfig = (body: {
   model?: string
   apiKey?: string
   customBaseUrl?: string
-}) => http.post<never, ApiResult<FreeLlmTestResult>>('/llm/free/test', body)
+}) => http.post<never, ApiResult<FreeLlmTestResult>>('/llm/free/test', body, { timeout: MODEL_TEST_TIMEOUT })
 
 export const configureSpeech = (enabled: boolean, apiKey?: string) =>
   http.post<never, ApiResult<LlmConfig>>('/llm/my/speech', { enabled, apiKey })

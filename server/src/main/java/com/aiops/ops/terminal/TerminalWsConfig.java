@@ -22,7 +22,7 @@ public class TerminalWsConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws/terminal")
             .addInterceptors(interceptor)
-            // 开发环境经 Vite 代理，Origin 与后端 Host 不同；安全性由一次性 ticket 保证
-            .setAllowedOriginPatterns("*");
+            // Web 保持同源，Android WebView 使用 Capacitor 的本地来源。
+            .setAllowedOrigins("https://localhost");
     }
 }

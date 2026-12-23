@@ -101,8 +101,11 @@ public class InspectionController {
         // 一轮巡检要跑完整 AI 诊断（实测约 30 秒），同步返回必然撞上前端 15 秒超时；
         // 丢进编排池立即返回，结果去「巡检看板」看。
         long acceptedAt = System.currentTimeMillis();
+        long afterRunId;
         if (!engine.reserve(p.getId())) throw new BizException(409, "该策略已经在执行，请等待完成");
         try {
+            // 数据库时间可能只精确到秒，持有策略租约后记录上一轮的最后一条 ID。
+            afterRunId = engine.lastRunId(p.getId());
             executor.execute(() -> {
                 try { engine.runReservedPolicy(p); }
                 catch (RuntimeException e) { log.warn("手动巡检失败 policy={}：{}", p.getId(), e.getMessage()); }
@@ -111,7 +114,8 @@ public class InspectionController {
             engine.release(p.getId());
             throw new BizException(429, "巡检服务繁忙，请稍后重试");
         }
-        return ApiResponse.ok(Map.of("ok", true, "acceptedAt", acceptedAt));
+        return ApiResponse.ok(Map.of("ok", true, "acceptedAt", acceptedAt, "afterRunId", afterRunId,
+            "hostIds", InspectionService.parseHostIds(p.getHostIds())));
     }
 
     @GetMapping("/latest")

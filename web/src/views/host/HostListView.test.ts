@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   route: { value: { name:'hosts', fullPath:'/hosts', query:{} as Record<string, string> } }, replace: vi.fn(),
   confirm: vi.fn(), reload: vi.fn(), push: vi.fn(), create: vi.fn(), update: vi.fn(), warning: vi.fn(), me: vi.fn(), teams: vi.fn(), defaultTeam: vi.fn(),
   guard: null as null | (() => Promise<boolean>),
-  hosts: [] as Host[], groups: vi.fn(), test: vi.fn(),
+  hosts: [] as Host[], groups: vi.fn(), test: vi.fn(), probe:vi.fn(), pin:vi.fn(), collect:vi.fn(),
 }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.replace, currentRoute: mocks.route }),
@@ -21,7 +21,8 @@ vi.mock('@/plugins/element-plus', () => ({
   ElMessage: { error: vi.fn(), success: vi.fn(), warning: mocks.warning },
   ElMessageBox: { confirm: mocks.confirm },
 }))
-vi.mock('@/api/host', () => ({ testHost: (...args: unknown[]) => mocks.test(...args) }))
+vi.mock('@/api/metric', () => ({ collectHostMetrics: mocks.collect }))
+vi.mock('@/api/host', () => ({ probeHostFingerprint:mocks.probe, saveHostFingerprint:mocks.pin, testHost: (...args: unknown[]) => mocks.test(...args) }))
 vi.mock('@/api/hostGroup', () => ({ listHostGroups: () => mocks.groups() }))
 vi.mock('@/api/collaboration', () => ({ getLocksBatch: async () => ({ code: 0, data: [] }) }))
 vi.mock('@/api/team', () => ({
@@ -63,6 +64,28 @@ describe('主机工作台', () => {
     mocks.groups.mockResolvedValue({code:0,data:[{id:9,name:'线上服务',hostIds:[1,2]}]})
     return mount(HostListView, {global:{stubs,directives:{loading:{}}}})
   }
+  it('新增无指纹主机先读取公钥，用户确认后才测试并采集新主机', async () => {
+    const w=setup()
+    await flushPromises()
+    mocks.create.mockResolvedValue({code:0,data:{...mocks.hosts[0],id:37,hostKeyFp:null}})
+    mocks.probe.mockResolvedValue({code:0,data:{ok:true,hostKeyType:'ssh-ed25519',hostKeyFp:'fixture'}})
+    mocks.pin.mockResolvedValue({code:0})
+    mocks.test.mockResolvedValue({code:0,data:{connected:true}})
+    mocks.collect.mockResolvedValue({code:0,data:{}})
+    await w.findAll('button').find(b=>b.text().includes('添加主机'))!.trigger('click')
+    await w.findAll('button').find(b=>b.text()==='保存')!.trigger('click')
+    await flushPromises()
+    expect(mocks.probe).toHaveBeenCalledWith(37)
+    expect(mocks.test).not.toHaveBeenCalled()
+    expect(mocks.pin).not.toHaveBeenCalled()
+    await w.get('.fp-confirm input').setValue(true)
+    await w.get('.fp-body').element.closest('section')!.querySelector<HTMLButtonElement>('.sk-btn-primary')!.click()
+    await flushPromises()
+    expect(mocks.pin).toHaveBeenCalledWith(37,expect.objectContaining({hostKeyFp:'fixture',expectedPort:22}))
+    expect(mocks.test).toHaveBeenCalledWith(37)
+    expect(mocks.collect).toHaveBeenCalledWith(37)
+    w.unmount()
+  })
   it('主机页提供监控大屏入口', async () => {
     const w = setup(); await flushPromises()
     const link = w.findAllComponents(RouterLinkStub).find(item => item.text() === '主机监控大屏')
@@ -202,7 +225,8 @@ describe('主机表单保护', () => {
     } finally { w.unmount() }
     expect(vm.form.privateKey).toBe(''); expect(vm.form.passphrase).toBe('')
   })
-  it.each([true, false])('巡检交接返回原草稿，不把主机凭据写入存储；保存=%s', async save => {
+  it.each(['保存并核验','保存后取消核验','取消'])('巡检交接返回原草稿，不把主机凭据写入存储；%s', async action => {
+    const save = action !== '取消'
     localStorage.setItem('aiops.username','tester')
     localStorage.setItem('aiops.session','1')
     const d = writeScheduleDraft({name:'夜间巡检',cronExpr:'0 1 * * *',groupName:'',hostId:12,enabled:1,templateKey:'disk',customCommand:false},'')!
@@ -214,13 +238,27 @@ describe('主机表单保护', () => {
       await wrapper.get('input[placeholder="SSH 登录密码"]').setValue('secret-for-this-host')
       expect(JSON.stringify(sessionStorage)).not.toContain('secret-for-this-host')
       mocks.confirm.mockResolvedValue('confirm')
-      mocks.create.mockResolvedValue({code:0,data:{id:37}})
+      mocks.create.mockResolvedValue({code:0,data:{id:37,host:'web',port:22,createdBy:'tester',hostKeyFp:null}})
+      mocks.probe.mockResolvedValue({code:0,data:{ok:true,hostKeyFp:'fixture'}})
+      mocks.pin.mockResolvedValue({code:0})
+      mocks.test.mockResolvedValue({code:0,data:{connected:false}})
       await wrapper.findAll('button').find(b => b.text() === (save ? '保存并返回巡检' : '取消并返回'))!.trigger('click')
       await flushPromises()
       expect(mocks.create).toHaveBeenCalledTimes(save ? 1 : 0)
+      if (save) {
+        expect(mocks.replace).not.toHaveBeenCalled()
+        expect(mocks.probe).toHaveBeenCalledWith(37)
+        if (action === '保存并核验') {
+          await wrapper.get('.fp-confirm input').setValue(true)
+          await wrapper.get('.fp-body').element.closest('section')!.querySelector<HTMLButtonElement>('.sk-btn-primary')!.click()
+        } else {
+          await wrapper.findAll('button').find(b => b.text() === '取消')!.trigger('click')
+        }
+        await flushPromises()
+      }
       expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({name:'schedules',query:{draft:d.id}})
       expect(readScheduleDraft(d.id)).toMatchObject({stage:'editing',hostId:save ? 37 : 12,name:'夜间巡检'})
-      expect(mocks.test).not.toHaveBeenCalled()
+      expect(mocks.test).toHaveBeenCalledTimes(action === '保存并核验' ? 1 : 0)
     } finally {
       wrapper.unmount(); clearScheduleDraft()
       localStorage.removeItem('aiops.username'); localStorage.removeItem('aiops.session')

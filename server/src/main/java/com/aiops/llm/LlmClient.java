@@ -65,11 +65,13 @@ public interface LlmClient {
             String text;
             switch (kind) {
                 case TRANSIENT:
-                    text = "调用模型超时或网络中断：" + getMessage();
+                    if (statusCode == 429) text = "模型请求被限流（HTTP 429），请稍后重试。" + getMessage();
+                    else if (statusCode >= 500) text = "模型服务异常（HTTP " + statusCode + "）" + getMessage();
+                    else text = "调用模型超时或网络中断：" + getMessage();
                     break;
                 case PERMANENT:
                     // 本地拒绝（额度、限流、配置缺失）没有 HTTP 状态码，直接把原始提示给用户
-                    if (statusCode < 0) {
+                    if (statusCode < 0 || statusCode == 200) {
                         text = getMessage();
                         break;
                     }
@@ -81,10 +83,10 @@ public interface LlmClient {
                             text = "账户余额不足";
                             break;
                         case 403:
-                            text = "无权访问该模型，或该 Key 未开通此模型权限";
+                            text = "访问被拒绝（HTTP 403）" + getMessage();
                             break;
                         case 404:
-                            text = "模型不存在，请刷新模型列表重新选择";
+                            text = "找不到接口或模型（HTTP 404）" + getMessage();
                             break;
                         case 429:
                             text = "模型账户额度已用尽，请充值或更换 API Key：" + getMessage();

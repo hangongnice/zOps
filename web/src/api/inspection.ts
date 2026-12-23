@@ -43,7 +43,7 @@ export const deletePolicy = (id: number) =>
   http.delete<never, ApiResult<null>>(`/inspections/policies/${id}`)
 
 export const runPolicyNow = (id: number) =>
-  http.post<never, ApiResult<{ ok: boolean; acceptedAt?:number }>>(`/inspections/policies/${id}/run`)
+  http.post<never, ApiResult<{ ok: boolean; acceptedAt?: number; afterRunId?: number; hostIds?: number[] }>>(`/inspections/policies/${id}/run`)
 
 export const listRuns = (params: { hostId?: number; policyId?: number } = {}) =>
   http.get<never, ApiResult<InspectionRun[]>>('/inspections/runs', { params })

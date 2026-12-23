@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -75,10 +74,10 @@ class HostProbeCapacityTest {
         ReflectionTestUtils.setField(collector, "startupSpreadMs", Long.getLong("poll.metric-spread-ms", 500L));
         ReflectionTestUtils.setField(checker, "startupSpreadMs", Long.getLong("poll.probe-spread-ms", 350L));
 
-        List<Object[]> ids = LongStream.rangeClosed(1, count).mapToObj(id -> new Object[]{id, "host-" + id}).toList();
-        when(hosts.idAndName()).thenReturn(ids);
+        when(hosts.pollableHostIds()).thenReturn(Set.copyOf(LongStream.rangeClosed(1, count).boxed().toList()));
         when(hosts.findById(anyLong())).thenAnswer(call -> {
             Host host = new Host();
+        host.setHostKeyFp("SHA256:" + "A".repeat(43));
             host.setId(call.getArgument(0));
             return Optional.of(host);
         });

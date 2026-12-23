@@ -14,7 +14,8 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from '@/plugins/element-plus'
 import { toErrorText } from '@/api/http'
-import { probeHostFingerprint, saveHostFingerprint, type FingerprintProbe, type Host } from '@/api/host'
+import { collectHostMetrics } from '@/api/metric'
+import { testHost, probeHostFingerprint, saveHostFingerprint, type FingerprintProbe, type Host } from '@/api/host'
 
 const props = defineProps<{
   open: boolean
@@ -39,7 +40,9 @@ const hostLabel = computed(() => {
   return `${h.name}（${h.host}:${h.port}）`
 })
 
+let revision = 0
 async function probe() {
+  const current = ++revision
   if (!props.host) return
   probing.value = true
   error.value = ''
@@ -47,6 +50,7 @@ async function probe() {
   confirmed.value = false
   try {
     const r = await probeHostFingerprint(props.host.id)
+    if (current !== revision) return
     if (r.code !== 0) {
       error.value = r.message || '读取主机指纹失败'
       return
@@ -57,17 +61,20 @@ async function probe() {
     }
     result.value = r.data
   } catch (e) {
-    error.value = toErrorText(e, '读取主机指纹失败')
+    if (current === revision) error.value = toErrorText(e, '读取主机指纹失败')
   } finally {
-    probing.value = false
+    if (current === revision) probing.value = false
   }
 }
 
 async function save() {
-  if (!props.host || !result.value) return
+  if (!props.host || !result.value || !confirmed.value || saving.value || probing.value) return
+  const id = props.host.id
+  const current = revision
   saving.value = true
   try {
-    const r = await saveHostFingerprint(props.host.id, {
+    const r = await saveHostFingerprint(id, {
+      expectedHost: props.host.host, expectedPort: props.host.port,
       hostKeyFp: result.value.hostKeyFp,
       observedFp: result.value.hostKeyFp,
       hostKeyType: result.value.hostKeyType,
@@ -76,7 +83,21 @@ async function save() {
       ElMessage.error(r.message || '保存失败')
       return
     }
-    ElMessage.success('指纹已保存')
+    if (current !== revision) return
+    ElMessage.success('指纹已保存，正在测试连接')
+    try {
+      const test = await testHost(id)
+      if (test.code !== 0 || !test.data?.connected) {
+        ElMessage.warning(test.data?.errorMessage || test.message || 'SSH 连接失败')
+      } else {
+        const sample = await collectHostMetrics(id)
+        if (sample.code === 0 && sample.data) ElMessage.success('连接成功，已完成首次采集')
+        else ElMessage.warning(sample.message || '连接成功，暂未采集到数据')
+      }
+    } catch (e) {
+      ElMessage.warning(toErrorText(e, '指纹已保存，连接测试或采集失败'))
+    }
+    if (current !== revision) return
     emit('update:open', false)
     emit('saved')
   } catch (e) {
@@ -87,9 +108,10 @@ async function save() {
 }
 
 // 每次打开都重新探测：指纹可能在这期间变了（重装系统），旧值不能直接复用
-watch(() => props.open, (v) => {
-  if (v) void probe()
-})
+watch(() => [props.open, props.host?.id, props.host?.host, props.host?.port], () => {
+  ++revision
+  if (props.open) void probe()
+}, { immediate: true })
 
 function close() {
   emit('update:open', false)
@@ -99,6 +121,7 @@ function close() {
 <template>
   <el-dialog
     :model-value="open"
+    :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving"
     title="确认主机指纹"
     width="min(620px, 94vw)"
     @update:model-value="(v: boolean) => emit('update:open', v)"
@@ -159,18 +182,18 @@ function close() {
     </div>
 
     <template #footer>
-      <button class="sk-btn" @click="close">取消</button>
+      <button class="sk-btn" :disabled="saving" @click="close">取消</button>
       <button
         v-if="result"
         class="sk-btn"
-        :disabled="probing"
+        :disabled="probing || saving"
         @click="probe"
       >重新探测</button>
       <button
         class="sk-btn sk-btn-primary"
         :disabled="!result || !confirmed || saving"
         @click="save"
-      >{{ saving ? '保存中…' : '确认并保存' }}</button>
+      >{{ saving ? '处理中…' : '确认并保存' }}</button>
     </template>
   </el-dialog>
 </template>

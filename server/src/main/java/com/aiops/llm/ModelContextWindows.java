@@ -30,6 +30,7 @@ public final class ModelContextWindows {
 
     static {
         // ---- OpenAI 兼容常见的通用型号 ----
+        put("gpt-6.3-astra", 1_050_000);
         put("gpt-4o", 128_000);
         put("gpt-4o-mini", 128_000);
         put("gpt-4.1", 1_047_576);

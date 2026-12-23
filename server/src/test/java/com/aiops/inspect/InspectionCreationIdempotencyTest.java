@@ -60,6 +60,15 @@ class InspectionCreationIdempotencyTest {
     }
 
     @Test
+    void unverifiedHostCannotEnableInspection() {
+        InspectionPolicy req = body("检查磁盘");
+        var draft = controller.create(req, null, request()).getData();
+        req.setEnabled(1);
+        assertEquals(409, assertThrows(BizException.class, () -> controller.create(req, null, request())).getCode());
+        assertEquals(409, assertThrows(BizException.class, () -> controller.update(draft.getId(), req, request())).getCode());
+    }
+
+    @Test
     void retryReturnsOriginalAndChangedPayloadConflicts() {
         String key = UUID.randomUUID().toString();
         var first = controller.create(body("检查磁盘"), key, request()).getData();

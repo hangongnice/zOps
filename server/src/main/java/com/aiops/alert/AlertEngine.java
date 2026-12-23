@@ -112,7 +112,7 @@ public class AlertEngine {
                         fire(rule, currentHost, value);
                     }
                 } else {
-                    Long resolved = resolve(rule, currentHost.getId());
+                    Long resolved = resolve(rule.getId(), currentHost.getId());
                     Host recovered = currentHost;
                     if (resolved != null) afterCommit(() -> notifier.deliverScoped(
                         "指标已恢复 · " + recovered.getName(), "规则「" + rule.getName() + "」已恢复正常。",
@@ -147,7 +147,7 @@ public class AlertEngine {
             fire(rule, host, failures);
             return;
         }
-        Long alertId = resolve(rule, host.getId());
+        Long alertId = resolve(REACHABILITY_RULE, host.getId());
         if (monitored) afterCommit(() -> notifier.deliverScoped("SSH 探测已恢复 · " + host.getName(),
             "主机 " + host.getName() + " 已重新通过 SSH 探测。", host.getId(),
             host.getCreatedBy(), host.getTeamId(), false, alertId));
@@ -269,8 +269,15 @@ public class AlertEngine {
         }
     }
 
-    private Long resolve(AlertRule rule, Long hostId) {
-        Optional<OpsAlert> existing = findActive(rule.getId(), hostId);
+    // 配置重置使旧探测失效，不代表旧主机已恢复。
+    @org.springframework.context.event.EventListener
+    public void onProbeReset(com.aiops.host.HostService.ProbeReset reset) {
+        Long alertId = resolve(REACHABILITY_RULE, reset.hostId());
+        if (alertId != null) log.info("SSH 配置变更，结束主机 {} 的旧探测告警 {}", reset.hostId(), alertId);
+    }
+
+    private Long resolve(Long ruleId, Long hostId) {
+        Optional<OpsAlert> existing = findActive(ruleId, hostId);
         if (existing.isEmpty()) {
             return null;
         }

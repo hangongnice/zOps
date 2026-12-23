@@ -37,6 +37,7 @@ public class HostService {
     private org.springframework.context.ApplicationEventPublisher events;
 
     public record ProbeResult(Host host, boolean online) {}
+    public record ProbeReset(Long hostId) {}
     /**
      * 个人版：没有团队共享概念，资产只按账号归属隔离。
      *
@@ -228,6 +229,10 @@ public class HostService {
     public HostView getForViewer(Long id, String operator) {
         Host h = require(id);
         assertCanView(h, operator);
+        return viewFor(h, operator);
+    }
+
+    private HostView viewFor(Host h, String operator) {
         boolean manager = canManageHost(h, operator);
         boolean member = !manager && h.getTeamId() != null && !personalMode()
                 && teamRole(h, operator) == TeamRole.OPERATOR;
@@ -297,7 +302,7 @@ public class HostService {
         assertCanAttachTeam(req.getTeamId(), operator);
         h.setTeamId(req.getTeamId());
         h.setCreatedBy(operator);
-        return toView(repo.save(h), true, managedEnabled);
+        return viewFor(repo.save(h), operator);
     }
 
     /**
@@ -308,15 +313,14 @@ public class HostService {
      */
     @Transactional
     public HostView update(Long id, HostRequest req, String operator) {
-        Host h = require(id);
+        Host h = repo.lockById(id).orElseThrow(() -> new BizException(404, "主机不存在：" + id));
         assertCanManageHost(h, operator);
         addressGuard.assertAllowed(req.getHost());
         int port = normalizePort(req.getPort());
 
         String previousConfig = connectionConfig(h);
-        boolean identityChanged = !h.getHost().equals(req.getHost())
-            || !h.getPort().equals(port)
-            || !h.getUsername().equals(req.getUsername());
+        boolean endpointChanged = !h.getHost().equals(req.getHost()) || !h.getPort().equals(port);
+        boolean identityChanged = endpointChanged || !h.getUsername().equals(req.getUsername());
         if (identityChanged) {
             repo.findByHostAndPortAndUsername(req.getHost(), port, req.getUsername())
                 .filter(other -> !other.getId().equals(id))
@@ -341,18 +345,26 @@ public class HostService {
         if (businessAudit != null && java.util.stream.Stream.of(req.getPassword(),req.getPrivateKey(),req.getPassphrase())
                 .anyMatch(value -> value != null && !value.isBlank()))
             businessAudit.business(id, h.getTeamId(), operator, "更新主机凭据 #" + id);
-        if (req.getHostKeyFp() != null) {
+        boolean hadFingerprint = h.hasFingerprint();
+        if (endpointChanged) {
+            h.setHostKeyType(null);
+            h.setHostKeyFp(null);
+        } else if (req.getHostKeyFp() != null) {
             String confirmed = normalizeFingerprint(req.getHostKeyFp());
             if (!java.util.Objects.equals(confirmed, h.getHostKeyFp())) {
                 h.setHostKeyType(null);
             }
             h.setHostKeyFp(confirmed);
-        } else if (identityChanged) {
-            h.setHostKeyType(null);
-            h.setHostKeyFp(null);
+        }
+        if (!h.hasFingerprint()) {
+            h.setStatus(Host.STATUS_UNKNOWN);
+            h.setLastCheckAt(null);
+            h.setLastCheckError(null);
+            h.recordProbeFailures(0);
+            if (hadFingerprint || endpointChanged) events.publishEvent(new ProbeReset(id));
         }
         if (!previousConfig.equals(connectionConfig(h))) invalidateVerification(h);
-        return toView(repo.save(h), true, managedEnabled);
+        return viewFor(repo.save(h), operator);
     }
 
     /** 目标机改密成功后同步平台凭据，避免下一次 SSH 仍使用旧密码。 */
@@ -599,6 +611,16 @@ public class HostService {
     }
 
     @Transactional
+    public void confirmFingerprint(Long id, String operator, String address, Integer port, String type, String fingerprint) {
+        Host current = repo.lockById(id).orElseThrow(() -> new BizException(404, "主机不存在"));
+        assertCanManageHost(current, operator);
+        if (!current.getHost().equals(address) || !current.getPort().equals(port)) {
+            throw new BizException(409, "主机地址或端口已变更，请刷新后重新核对指纹");
+        }
+        recordConnectInfo(id, type, normalizeFingerprint(fingerprint), null);
+    }
+
+    @Transactional
     public void recordConnectInfo(Long id, String hostKeyType, String hostKeyFp, String osDesc) {
         Host h = require(id);
         if (hostKeyType != null) {
@@ -702,7 +724,7 @@ public class HostService {
     @Transactional
     public void recordProbe(Long id, boolean online, String error) {
         Host h = repo.lockById(id).orElse(null);
-        if (h == null) {
+        if (h == null || !h.hasFingerprint()) {
             return;
         }
         h.setStatus(online ? Host.STATUS_ONLINE : Host.STATUS_OFFLINE);

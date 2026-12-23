@@ -82,7 +82,7 @@ describe('平台看板 · 权限与空态', () => {
       code: 0,
       data: {
         totals: { ...EMPTY_TOTALS, userCount: 1 },
-        users: [{ id: 2, username: 'hangong', nickname: '汉宫', role, status: 1,
+        users: [{ id: 2, username: 'demoops', nickname: '演示账号', role, status: 1,
           hostCount: 1, sessionCount: 0, roundCount: 0, commandCount: 0, deniedCount: 0,
           lastLoginAt: null, lastActivityAt: null }],
         daily: [], freeUsage: EMPTY_FREE_USAGE,

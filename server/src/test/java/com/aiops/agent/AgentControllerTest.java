@@ -41,6 +41,7 @@ class AgentControllerTest {
     @Mock TaskExecutor orchestrator;
     @Mock UserRepositories.UserRepo userRepo;
     @Mock com.aiops.host.HostService hostService;
+    @Mock com.aiops.group.HostGroupService groups;
 
     private AgentController controller;
 
@@ -51,7 +52,7 @@ class AgentControllerTest {
         AppProperties.Agent props = new AppProperties.Agent();
         AgentStreamService streams = new AgentStreamService(props);
         AgentRunService runs = new AgentRunService(loop, sessions, orchestrator, props,
-            userRepo, hostService, null, null, null, streams);
+            userRepo, hostService, groups, null, null, streams);
         controller = new AgentController(sessions, userRepo,
             new com.aiops.security.AuthInterceptor(null, null), null, null, null, runs, streams);
         lenient().when(hostService.require(any())).thenReturn(new com.aiops.host.Host());
@@ -235,6 +236,34 @@ class AgentControllerTest {
         verify(sessions, times(1))
             .appendMessage(eq(SESSION_ID), any(AgentLoop.Msg.class));
         verify(sessions).enqueuePending(SESSION_ID, "第二条");
+    }
+
+    @Test
+    void queuedMessageCannotSwitchHosts() {
+        when(sessions.require(SESSION_ID)).thenReturn(aliceSession());
+        controller.chat(SESSION_ID, new AgentController.ChatRequest("查 A", 1L), reqAs("alice"));
+        var error = assertThrows(BizException.class, () ->
+            controller.chat(SESSION_ID, new AgentController.ChatRequest("查 B", 2L), reqAs("alice")));
+        assertEquals(409, error.getCode());
+        verify(sessions, never()).enqueuePending(eq(SESSION_ID), any());
+        controller.chat(SESSION_ID, new AgentController.ChatRequest("继续查 A", 1L), reqAs("alice"));
+        verify(sessions).enqueuePending(SESSION_ID, "继续查 A");
+    }
+
+    @Test
+    void queuedMessageRejectsGroupOrMembershipChange() {
+        when(sessions.require(SESSION_ID)).thenReturn(aliceSession());
+        var members = new java.util.HashSet<>(List.of(1L, 2L));
+        when(groups.hostIdsOf(10L, "alice")).thenReturn(members);
+        when(groups.hostIdsOf(11L, "alice")).thenReturn(members);
+        var first = new AgentController.ChatRequest("排查", null, 10L);
+        controller.chat(SESSION_ID, first, reqAs("alice"));
+        assertEquals(409, assertThrows(BizException.class, () -> controller.chat(SESSION_ID,
+            new AgentController.ChatRequest("换组", null, 11L), reqAs("alice"))).getCode());
+        members.remove(1L);
+        assertEquals(409, assertThrows(BizException.class,
+            () -> controller.chat(SESSION_ID, first, reqAs("alice"))).getCode());
+        verify(sessions, never()).enqueuePending(eq(SESSION_ID), any());
     }
 
     @Test

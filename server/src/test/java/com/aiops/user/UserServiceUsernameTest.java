@@ -42,7 +42,7 @@ class UserServiceUsernameTest {
 
     @Test
     void normalNames_stillAccepted() {
-        for (String name : new String[]{"hangong", "alice", "user_01", "systemadmin", "sys"}) {
+        for (String name : new String[]{"demoops", "alice", "user_01", "systemadmin", "sys"}) {
             assertDoesNotThrow(() -> UserService.validateUsername(name),
                 "普通账号名不应被误拦：" + name);
         }

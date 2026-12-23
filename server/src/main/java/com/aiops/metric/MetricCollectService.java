@@ -23,7 +23,6 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,8 +132,7 @@ public class MetricCollectService {
                 scheduler.refresh(Map.of(), 0);
                 return;
             }
-            Set<Long> ids = new HashSet<>();
-            for (Object[] row : hostRepo.idAndName()) ids.add(((Number) row[0]).longValue());
+            Set<Long> ids = hostRepo.pollableHostIds();
             var snapshot = settings == null ? Map.<Long, MetricSettingsService.Settings>of() : settings.getAll(ids);
             Map<Long, Long> periods = new LinkedHashMap<>();
             for (Long id : ids) {
@@ -225,6 +223,7 @@ public class MetricCollectService {
     /** 立即采一台（详情页「刷新」按钮），返回本次采样；离线或解析失败返回 null。 */
     public HostMetric collectNow(Long hostId, String operator) {
         Host h = hostService.require(hostId);
+        h.requireFingerprint();
         /*
          * 许可在 try 之外获取：同主机已有读取任务时直接抛 429，
          * 不能进到下面的 finally 被当成一次「没采到数据」并写审计。
@@ -272,7 +271,7 @@ public class MetricCollectService {
             // 排队期间可能有人已经手动刷新过。
             if (!due(id, intervalMs)) return Outcome.DEFERRED;
             Host host = snapshot != null ? snapshot : hostRepo.findById(id).orElse(null);
-            if (host == null || Thread.currentThread().isInterrupted()) return Outcome.DEFERRED;
+            if (host == null || !host.hasFingerprint() || Thread.currentThread().isInterrupted()) return Outcome.DEFERRED;
             LeaseHandle lease = reserveHost(id);
             if (leases != null && lease == null) return Outcome.DEFERRED;
             try {

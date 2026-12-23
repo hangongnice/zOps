@@ -316,9 +316,10 @@ public class LlmConfigController {
     }
 
     @PostMapping("/my/clear-key")
-    public ApiResponse<Map<String, Object>> clearMyKey(HttpServletRequest httpReq) {
+    public ApiResponse<Map<String, Object>> clearMyKey(
+            @RequestParam(value = "provider", required = false) String provider, HttpServletRequest httpReq) {
         Long userId = requireUserId(httpReq);
-        configService.clearKeyForUser(userId, isAdmin(httpReq), operator(httpReq));
+        configService.clearKeyForUser(userId, isAdmin(httpReq), provider, operator(httpReq));
         return ApiResponse.ok(mySnapshot(userId, httpReq));
     }
 
@@ -488,27 +489,26 @@ public class LlmConfigController {
     private Map<String, Object> doTest() {
         Map<String, Object> m = new LinkedHashMap<>();
         long t0 = System.currentTimeMillis();
-        List<String> models;
-        try {
-            models = client.listModels();
-        } catch (LlmException e) {
-            m.put("ok", false);
-            m.put("stage", "models");
-            m.put("error", e.friendlyMessage());
-            m.put("durationMs", System.currentTimeMillis() - t0);
-            log.warn("模型连接测试失败（拉模型列表）：{}", e.friendlyMessage());
-            return m;
-        }
-
-        m.put("models", models);
-        m.put("count", models.size());
         m.put("provider", activeProvider());
         m.put("currentModel", activeModel());
-        m.put("currentModelAvailable", models.contains(activeModel()));
+        // 列表权限与对话权限独立，给真正的对话探测留出时间。
+        try (var budget = new com.aiops.common.ExecutionBudget(6)) {
+            List<String> models = client.listModels();
+            m.put("models", models);
+            m.put("count", models.size());
+            m.put("currentModelAvailable", models.contains(activeModel()));
+        } catch (LlmException e) {
+            if (e.getStatusCode() < 0 && e.getKind() == LlmException.Kind.PERMANENT) {
+                m.put("ok", false);
+                m.put("stage", "models");
+                m.put("error", e.friendlyMessage());
+                m.put("durationMs", System.currentTimeMillis() - t0);
+                return m;
+            }
+            m.put("hint", "未能获取模型列表。" + e.friendlyMessage());
+        }
 
-        // 只调 /models 会把「列表里有、但不支持 chat/completions」的模型显示成连接正常，
-        // 因此再真发一条最简对话；只有真拿到回复才算通（每次消耗一次调用）。
-        try {
+        try (var budget = new com.aiops.common.ExecutionBudget(60)) {
             String reply = client.chat(List.of(ChatMessage.user("ping")));
             m.put("ok", true);
             m.put("stage", "chat");
@@ -519,8 +519,7 @@ public class LlmConfigController {
             m.put("stage", "chat");
             m.put("chatProbe", false);
             m.put("error", e.friendlyMessage());
-            m.put("hint", "模型列表能取到，但当前模型无法完成对话。"
-                + "常见原因是该模型不支持 OpenAI chat/completions 协议，换一个模型再试。");
+            if (("未能获取模型列表。" + e.friendlyMessage()).equals(m.get("hint"))) m.remove("hint");
             log.warn("模型连接测试失败（真实对话）：{}", e.friendlyMessage());
         }
         m.put("durationMs", System.currentTimeMillis() - t0);

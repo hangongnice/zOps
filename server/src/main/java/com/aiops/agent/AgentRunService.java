@@ -162,6 +162,7 @@ public class AgentRunService {
     }
 
     private final Map<Long, AtomicBoolean> cancels = new ConcurrentHashMap<>();
+    private final Map<Long, ChatTarget> runningTargets = new ConcurrentHashMap<>();
     private final Map<Long, Thread> activeRunners = new ConcurrentHashMap<>();
     private record DistributedRun(AtomicBoolean cancelled, LeaseHandle lease) { }
     private final Map<Long, DistributedRun> distributedRuns = new ConcurrentHashMap<>();
@@ -175,15 +176,24 @@ public class AgentRunService {
     private static String sessionLeaseKey(Long id) { return "agent-session:" + id; }
 
     /** Caller holds the session lock. */
-    private boolean claimSession(Long id, AtomicBoolean flag) {
+    private boolean claimSession(Long id, AtomicBoolean flag, ChatTarget target) {
         if (cancels.containsKey(id) || distributedRuns.containsKey(id)) return false;
         if (leases != null) {
             LeaseHandle lease = leases.reserveWork(sessionLeaseKey(id)).orElse(null);
             if (lease == null) return false;
             distributedRuns.put(id, new DistributedRun(flag, lease));
         }
+        runningTargets.put(id, target);
         cancels.put(id, flag);
         return true;
+    }
+
+    private boolean releaseSlot(Long id, AtomicBoolean flag) {
+        synchronized (lockOf(id)) {
+            if (!cancels.remove(id, flag)) return false;
+            runningTargets.remove(id);
+            return true;
+        }
     }
 
     private void releaseSessionLease(Long id, AtomicBoolean flag) {
@@ -537,7 +547,7 @@ public class AgentRunService {
             // （取消报「当前没有正在进行的排查」），会话删掉后命令仍在那台主机上执行。
             // fresh 是本次请求新建的、只有自己占位成功时才会写进 map，
             // 所以按 fresh 条件删除：自己占位失败 → 删掉；别人在跑 → 一个字都不动。
-            boolean ownedSlot = cancels.remove(id, fresh);
+            boolean ownedSlot = releaseSlot(id, fresh);
             // 收件箱同理，只能清「自己那一轮」的：无条件 clearPending 会把别人
             // 正在跑的那一轮排队等着的补充消息一起清掉 —— 接口已经回过 queued=true，
             // 用户以为发出去了，那边却永远收不到。
@@ -627,11 +637,14 @@ public class AgentRunService {
                 if (running.get()) throw new BizException(409, "上一个任务正在停止，请稍后重新发送");
                 if ((in.images() != null && !in.images().isEmpty()) || (in.attachmentIds() != null && !in.attachmentIds().isEmpty()))
                     throw new BizException(409, "当前会话正在运行，暂不能排队发送图片或附件，请等待完成后再发送");
+                if (!target.equals(runningTargets.get(id))) {
+                    throw new BizException(409, "主机、资源组或组内成员与当前任务不一致，请等待任务结束或另开会话");
+                }
                 sessions.enqueuePending(id, queuedText);
                 log.info("会话 {} 跑中收到排队消息", id);
                 return true;
             }
-            if (!claimSession(id, fresh)) {
+            if (!claimSession(id, fresh, target)) {
                 throw new BizException(409, "当前会话已在另一个实例执行，请等待完成");
             }
             if (target.groupId() != null && in.groupId() != null
@@ -743,7 +756,7 @@ public class AgentRunService {
             } catch (RuntimeException e) {
                 log.warn("会话 {} 停止时清空队列或发送通知失败：{}", id, e.getClass().getSimpleName());
             } finally {
-                cancels.remove(id, fresh);
+                releaseSlot(id, fresh);
             }
         }
         // 剩下的都是「最后一轮之后才入队」的补充消息。
@@ -1160,7 +1173,7 @@ public class AgentRunService {
             // 往同一条会话里写历史、SSE 事件交错，模型下一轮拿到的是被对方中途改写的历史。
             // 占位后，用户这条消息会像普通对话一样进收件箱排队，由巡检这一轮消费。
             synchronized (lockOf(session.getId())) {
-                if (!claimSession(session.getId(), cancel)) {
+                if (!claimSession(session.getId(), cancel, new ChatTarget(hostId, null, null))) {
                     log.warn("巡检会话 {} 已有排查在跑，跳过本次巡检", session.getId());
                     return new DutyDiagnosisService.Outcome(session.getId(), null, null,
                         "该会话已有排查在跑，本次巡检跳过", false);
@@ -1182,7 +1195,7 @@ public class AgentRunService {
             dutyReports.remove(session.getId());
             // 条件移除：只删自己占的那个标志，不碰接棒的新任务。
             synchronized (lockOf(session.getId())) {
-                if (cancels.remove(session.getId(), cancel)) activeRunners.remove(session.getId(), Thread.currentThread());
+                if (releaseSlot(session.getId(), cancel)) activeRunners.remove(session.getId(), Thread.currentThread());
             }
             releaseSessionLease(session.getId(), cancel);
             if (slots != null) {
@@ -1236,7 +1249,7 @@ public class AgentRunService {
         Long hostId = req.hostId();
         Set<Long> hostScope = null;
         if (req.groupId() != null) {
-            hostScope = hostGroupService.hostIdsOf(req.groupId(), req.operator());
+            hostScope = Set.copyOf(hostGroupService.hostIdsOf(req.groupId(), req.operator()));
             if (hostId != null && !hostScope.contains(hostId)) hostId = null;
         } else if (hostId != null) {
             requireHostAccess(req.operator(), hostId);
@@ -1285,7 +1298,8 @@ public class AgentRunService {
         List<String> toolsUsed = java.util.Collections.synchronizedList(new ArrayList<>());
         try {
             synchronized (lockOf(sessionId)) {
-                if (repairSessions.contains(sessionId) || !claimSession(sessionId, cancel)) {
+                if (repairSessions.contains(sessionId) || !claimSession(sessionId, cancel,
+                    new ChatTarget(hostId, req.groupId(), hostScope))) {
                     return new GatewayTurnResult(sessionId,
                         "当前会话正在执行上一条任务，请等待完成，或发送 /cancel 中止当前任务。", false, List.of());
                 }
@@ -1316,7 +1330,7 @@ public class AgentRunService {
             return new GatewayTurnResult(sessionId, answer, cancel.get(), List.copyOf(toolsUsed));
         } finally {
             synchronized (lockOf(sessionId)) {
-                if (cancels.remove(sessionId, cancel)) activeRunners.remove(sessionId, Thread.currentThread());
+                if (releaseSlot(sessionId, cancel)) activeRunners.remove(sessionId, Thread.currentThread());
             }
             if (cancel.get()) Thread.interrupted();
             releaseSessionLease(sessionId, cancel);
@@ -1604,6 +1618,7 @@ public class AgentRunService {
         planApprovals.remove(id);
         // 运行中的任务收尾时会按值条件删除；这里整条删掉，已删除的 id 不再滞留在表里
         cancels.remove(id);
+        runningTargets.remove(id);
         cancelApproval(pendings.remove(id));
         sessions.clearPending(id);
     }

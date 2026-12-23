@@ -74,6 +74,15 @@ public class Host {
     @Getter @Setter
     @Column(name = "host_key_fp", length = 160)
     private String hostKeyFp;
+
+    public boolean hasFingerprint() {
+        return hostKeyFp != null && !hostKeyFp.isBlank();
+    }
+
+    public void requireFingerprint() {
+        if (!hasFingerprint()) throw new com.aiops.common.BizException(409, "请先核对并保存 SSH 主机指纹");
+    }
+
     @Getter @Setter
     @Column(length = 255)
     private String note;

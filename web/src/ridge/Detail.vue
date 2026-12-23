@@ -35,8 +35,8 @@ const tools=[['monitor','资源监控','activity'],['disks','磁盘管理','hard
 <template><section class="rz-grid">
  <div class="rz-actions"><RouterLink class="rz-link" to="/hosts">← 主机管理</RouterLink><span> / 主机详情</span><button class="rz-link" style="margin-left:auto" @click="$emit('advanced')">资产档案与历史数据 →</button></div>
  <div class="rz-card rz-head">
- <div class="rz-flex"><div><h1 data-guide="主机身份">{{host.name}} <small class="rz-state" :class="live?.status">{{live?.status==='online'?'在线':live?.status==='offline'?'离线':'状态未知'}}</small></h1><small data-guide="最近采集">{{host.host}}:{{host.port}}　{{host.env}}　{{live?.collectedAt?'最近采集 '+new Date(live.collectedAt).toLocaleString('zh-CN'):'暂无采集记录'}}</small></div>
- <div class="rz-actions"><template v-if="allow"><button class="rz-btn" @click="$emit('probe')" :disabled="busy">探测可达性</button>
+ <div class="rz-flex"><div><h1 data-guide="主机身份">{{host.name}} <small class="rz-state" :class="host.hostKeyFp ? live?.status : 'unknown'">{{!host.hostKeyFp?'待确认指纹':live?.status==='online'?'在线':live?.status==='offline'?'离线':'状态未知'}}</small></h1><small data-guide="最近采集">{{host.host}}:{{host.port}}　{{host.env}}　{{live?.collectedAt?'最近采集 '+new Date(live.collectedAt).toLocaleString('zh-CN'):'暂无采集记录'}}</small></div>
+ <div class="rz-actions"><template v-if="allow"><button class="rz-btn" @click="$emit('probe')" :disabled="busy">{{host.hostKeyFp?'探测可达性':'核对 SSH 指纹'}}</button>
  <button class="rz-btn" @click="$emit('collect')" :disabled="busy">立即采集</button>
  <RouterLink class="rz-btn" :to="{name:'host-exec',query:{id:host.id}}">文件管理</RouterLink>
  <RouterLink class="rz-btn" :to="{name:'terminal',query:{host:host.id}}"><RIcon name="square-terminal" :size="15"/>终端</RouterLink>

@@ -74,6 +74,9 @@ public final class InspectRepositories {
             + "order by r.startedAt desc, r.id desc")
         List<InspectionRun> latestByPolicyAndHost(@Param("owner") String owner, @Param("admin") boolean admin);
 
+        @Query("select coalesce(max(r.id), 0) from InspectionRun r where r.policyId = :policyId")
+        long lastRunId(@Param("policyId") Long policyId);
+
         List<InspectionRun> findTop30ByHostIdOrderByStartedAtDesc(Long hostId);
 
         List<InspectionRun> findTop30ByHostIdAndPolicyIdOrderByStartedAtDescIdDesc(Long hostId, Long policyId);

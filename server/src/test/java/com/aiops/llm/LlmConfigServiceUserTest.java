@@ -188,13 +188,30 @@ class LlmConfigServiceUserTest {
     }
 
     @Test
+    void clearKeyRejectsMissingOrStaleProviderWithoutChangingEitherKey() {
+        service.updateForUser(ALICE, new LlmConfigService.UpdateRequest(
+            "minimax", "mini-model", "sk-mini-key", null, null, null), "alice");
+        service.updateForUser(ALICE, new LlmConfigService.UpdateRequest(
+            "deepseek", "deepseek-chat", "sk-ds-key", null, null, null), "alice");
+
+        assertEquals(400, assertThrows(BizException.class,
+            () -> service.clearKeyForUser(ALICE, false, null, "alice")).getCode());
+        assertEquals(409, assertThrows(BizException.class,
+            () -> service.clearKeyForUser(ALICE, false, "minimax", "alice")).getCode());
+
+        LlmUserContext.set(ALICE);
+        assertEquals("sk-mini-key", service.apiKeyOf("minimax"));
+        assertEquals("sk-ds-key", service.apiKeyOf("deepseek"));
+    }
+
+    @Test
     @DisplayName("clearKeyForUser 只清用户键，用户随后没有任何 Key")
     void clearKeyForUser_clearsOnlyUserKey() {
         saveGlobal("deepseek", "global-model", "sk-global-key-123456");
         service.updateForUser(ALICE, new LlmConfigService.UpdateRequest(
             "deepseek", "user-model", "sk-user-key-123456", null, null, null), "alice");
 
-        service.clearKeyForUser(ALICE, "alice");
+        service.clearKeyForUser(ALICE, false, "deepseek", "alice");
 
         assertTrue(global(LlmConfigService.userKey(
             ALICE, LlmConfigService.keyKey("deepseek"))).isBlank(), "用户 Key 应被清掉");
@@ -405,7 +422,7 @@ class LlmConfigServiceUserTest {
     @Test
     @DisplayName("导入旧全局配置后 Key 加密入库，第二次导入被拒绝")
     void importGlobal_encryptsKeyAndRejectsSecondImport() {
-        String plain = "sk-global-import-key-123456";
+        String plain = "fixture-for-user-import";
         saveGlobal("minimax", "global-model", plain);
 
         service.importGlobalForUser(ALICE, "alice");
@@ -587,7 +604,7 @@ class LlmConfigServiceUserTest {
     @Test
     @DisplayName("全局 Key 同样加密入库，且能正常解密使用")
     void globalKey_isEncryptedAtRest() {
-        String plain = "sk-global-secret-123456";
+        String plain = "fixture-for-global-storage";
         saveGlobal("minimax", "global-model", plain);
 
         String stored = configService.get(LlmConfigService.keyKey("minimax"));
@@ -660,9 +677,11 @@ class LlmConfigServiceUserTest {
 
     @Test
     void officialProvidersKeepUserKeysAndSavedModelsSeparate() {
-        var ids = java.util.List.of("openai", "gemini", "bailian", "mimo", "kimi");
+        var ids = java.util.List.of("openai", "gemini", "bailian", "mimo", "kimi", "grok");
         var providers = service.providers();
-        org.junit.jupiter.api.Assertions.assertEquals(11, providers.size());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("deepseek", "bailian", "mimo", "kimi",
+                "minimax", "volcengine", "zhipu", "opencode-go", "gemini", "openai", "grok", "custom"),
+                providers.stream().map(p -> p.get("id")).toList());
         for (String id : ids) {
             var preset = LlmConfigService.ProviderPreset.byId(id);
             org.junit.jupiter.api.Assertions.assertTrue(preset.isUsable());
@@ -690,13 +709,23 @@ class LlmConfigServiceUserTest {
                     {"model":"gpt-5","temperature":0.4,"reasoning_effort":"max","max_tokens":512,"messages":[],"tools":[]}
                     """;
             var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+            var deepseek = mapper.readTree(client.completionBody("deepseek",
+                    input.replace("gpt-5", "deepseek-flash").replace("\"max\"", "\"medium\"")));
+            org.junit.jupiter.api.Assertions.assertEquals("high", deepseek.path("reasoning_effort").asText());
+            String astra = input.replace("gpt-5", "gpt-6.3-astra");
+            var gpt = mapper.readTree(client.completionBody("openai", astra));
+            org.junit.jupiter.api.Assertions.assertEquals("max", gpt.path("reasoning_effort").asText());
+            org.junit.jupiter.api.Assertions.assertEquals(512, gpt.path("max_completion_tokens").asInt());
+            org.junit.jupiter.api.Assertions.assertEquals("openai", OpenAiCompatibleClient.wireProvider("custom", "https://api.openai.com:443/v1/"));
+            org.junit.jupiter.api.Assertions.assertEquals("custom", OpenAiCompatibleClient.wireProvider("custom", "https://api.openai.com.example.org/v1"));
+            org.junit.jupiter.api.Assertions.assertEquals("grok", OpenAiCompatibleClient.wireProvider("custom", "https://api.x.ai/v1"));
             var openai = mapper.readTree(client.completionBody("openai", input));
             org.junit.jupiter.api.Assertions.assertEquals(512, openai.path("max_completion_tokens").asInt());
             org.junit.jupiter.api.Assertions.assertFalse(openai.has("max_tokens") || openai.has("temperature"));
             org.junit.jupiter.api.Assertions.assertEquals("high", openai.path("reasoning_effort").asText());
             org.junit.jupiter.api.Assertions.assertTrue(openai.path("tools").isArray());
             org.junit.jupiter.api.Assertions.assertFalse(client.completionBody("openai", input.replace("gpt-5", "gpt-4o")).contains("reasoning_effort"));
-            for (String id : java.util.List.of("mimo", "kimi", "bailian")) {
+            for (String id : java.util.List.of("mimo", "kimi", "bailian", "minimax", "grok", "zhipu", "volcengine", "opencode-go")) {
                 org.junit.jupiter.api.Assertions.assertFalse(client.completionBody(id, input).contains("reasoning_effort"));
             }
             org.junit.jupiter.api.Assertions.assertEquals("high", mapper.readTree(client.completionBody("gemini", input)).path("reasoning_effort").asText());

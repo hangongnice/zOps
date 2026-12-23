@@ -148,15 +148,16 @@ public class InspectionEngine {
                 var host = hostService.find(hostId).orElse(null);
                 if (host == null) throw new com.aiops.common.BizException(404, "主机不存在");
                 hostService.assertCanUse(host, operator);
+                host.requireFingerprint();
             } catch (com.aiops.common.BizException e) {
-                if (e.getCode() != 403 && e.getCode() != 404) throw e;
+                if (e.getCode() != 403 && e.getCode() != 404 && e.getCode() != 409) throw e;
                 InspectionRun skipped = new InspectionRun();
                 skipped.setPolicyId(policy.getId());
                 skipped.setHostId(hostId);
                 skipped.setStartedAt(Instant.now());
                 skipped.setFinishedAt(Instant.now());
                 skipped.setStatus(InspectionRun.STATUS_FAILED);
-                skipped.setSummary("已跳过：主机不存在或账号无权使用");
+                skipped.setSummary(e.getCode() == 409 ? "已跳过：主机指纹未确认" : "已跳过：主机不存在或账号无权使用");
                 writeRun(lease, () -> runRepo.save(skipped));
                 continue;
             }
@@ -304,6 +305,10 @@ public class InspectionEngine {
         value = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
             .strip().replaceAll("(?U)\\s+", " ").replaceAll("[。！!？?]+$", "").strip();
         return DutyDiagnosisService.summarize(value);
+    }
+
+    long lastRunId(Long policyId) {
+        return runRepo.lastRunId(policyId);
     }
 
     public List<InspectionRun> latestRuns(String username, boolean admin) {

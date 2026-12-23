@@ -82,6 +82,7 @@ class ScheduleServiceOwnershipTest {
         h.setPort(22);
         h.setUsername("root");
         h.setPasswordEnc("enc");
+        h.setHostKeyFp("fixture");
         h.setCreatedBy(owner);
         return h;
     }
@@ -135,6 +136,23 @@ class ScheduleServiceOwnershipTest {
     }
 
     // ==================== create：主机归属 ====================
+
+    @Test
+    void unverifiedHostAllowsDisabledDraftOnly() {
+        Host pending = host(OWN_HOST, "alice");
+        pending.setHostKeyFp(null);
+        when(hostRepo.findById(OWN_HOST)).thenReturn(Optional.of(pending));
+        when(repo.findById(TASK_ID)).thenReturn(Optional.of(task(TASK_ID, "alice", OWN_HOST)));
+        when(repo.save(any(ScheduledTask.class))).thenAnswer(inv -> inv.getArgument(0));
+        var request = req(OWN_HOST);
+        request.setEnabled(null);
+        assertEquals(409, assertThrows(BizException.class, () -> service.create(request, "alice")).getCode());
+        assertEquals(409, assertThrows(BizException.class, () -> service.update(TASK_ID, request, "alice")).getCode());
+        assertEquals(0, service.importAll(List.of(request), "alice").imported());
+        assertEquals(409, assertThrows(BizException.class, () -> service.runNow(TASK_ID, "alice")).getCode());
+        request.setEnabled(0);
+        assertEquals(0, service.create(request, "alice").getEnabled());
+    }
 
     @Test
     void createOnOwnHostSucceeds() {
