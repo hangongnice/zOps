@@ -125,6 +125,8 @@ class Service:
         # envbase 会过滤 AIOPS_*，仅传递用户显式指定的托管开关。默认值由应用配置提供。
         if os.getenv('AIOPS_TRUST_PROXY_DNS', '').lower() == 'true':
             settings['AIOPS_TRUST_PROXY_DNS'] = 'true'
+        if os.getenv('AIOPS_LLM_PROXY_HOSTS'):
+            settings['AIOPS_LLM_PROXY_HOSTS'] = os.environ['AIOPS_LLM_PROXY_HOSTS']
         if 'AIOPS_MANAGED_ENABLED' in os.environ:
             settings['AIOPS_MANAGED_ENABLED'] = os.environ['AIOPS_MANAGED_ENABLED']
         settings['AIOPS_RELEASE_ENABLED'] = os.environ.get('AIOPS_RELEASE_ENABLED', settings.get('AIOPS_MANAGED_ENABLED','true'))

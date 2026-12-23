@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * 主机地址校验：平台会用自己的出口 IP 去连目标，必须挡住回环、链路本地、
@@ -89,6 +91,7 @@ public class HostAddressGuard {
         if (uri.getHost() == null) {
             throw new BizException(400, "模型接口地址缺少主机名");
         }
+        checkProxyOrigin(uri, MODEL_PROXY_HOSTS);
 
         InetAddress[] addresses;
         try {
@@ -110,13 +113,19 @@ public class HostAddressGuard {
 
     /** Validate every address; the HTTP connection manager uses these same resolved addresses. */
     public static InetAddress[] validateLlmAddresses(String host, InetAddress[] addresses, boolean allowInsecure) {
+        return validateLlmAddresses(host, addresses, allowInsecure, MODEL_PROXY_HOSTS);
+    }
+
+    static InetAddress[] validateLlmAddresses(String host, InetAddress[] addresses, boolean allowInsecure,
+                                              Set<String> proxyHosts) {
         if (addresses == null || addresses.length == 0) {
             throw new BizException(400, "模型接口主机名无法解析");
         }
+        boolean trusted = TRUST_PROXY_DNS || (host != null && proxyHosts.contains(host.toLowerCase(Locale.ROOT)));
         for (InetAddress address : addresses) {
-            if (!address.isLoopbackAddress() && isBlockedForConnection(host, address)) {
+            if (!address.isLoopbackAddress() && isBlocked(address) && !trustedProxyAnswer(host, address, trusted)) {
                 if (isProxyFakeIp(address))
-                    throw new BizException(400, "模型地址解析为代理虚拟 IP，请配置真实 DNS 或在可信的本机代理环境中显式启用代理解析");
+                    throw new BizException(400, "模型域名 " + host + " 解析为代理虚拟 IP，请使用真实 DNS 或由管理员在 AIOPS_LLM_PROXY_HOSTS 中配置可信域名");
                 throw new BizException(400,
                     "模型接口不能指向链路本地、组播或保留地址（含云元数据地址）："
                         + address.getHostAddress());
@@ -129,10 +138,30 @@ public class HostAddressGuard {
     }
 
     private static final boolean TRUST_PROXY_DNS = Boolean.parseBoolean(System.getenv("AIOPS_TRUST_PROXY_DNS"));
+    private static final Set<String> MODEL_PROXY_HOSTS = modelProxyHosts(System.getenv("AIOPS_LLM_PROXY_HOSTS"));
+
+    static Set<String> modelProxyHosts(String value) {
+        if (value == null || value.isBlank()) return Set.of();
+        return java.util.Arrays.stream(value.split(","))
+            .map(s -> s.strip().toLowerCase(Locale.ROOT))
+            .filter(HostAddressGuard::isHostName)
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    // 连接池解析器只收到域名，必须在请求入池前限制协议和端口。
+    static void checkProxyOrigin(URI uri, Set<String> proxyHosts) {
+        if (proxyHosts.contains(uri.getHost().toLowerCase(Locale.ROOT))
+                && (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawUserInfo() != null
+                    || (uri.getPort() != -1 && uri.getPort() != 443))) {
+            throw new BizException(400, "受信任的代理模型域名仅允许 HTTPS 443 端口，地址中不能包含用户信息");
+        }
+    }
 
     static {
         if (TRUST_PROXY_DNS) org.slf4j.LoggerFactory.getLogger(HostAddressGuard.class)
             .warn("已显式信任代理 DNS。代理虚拟地址的最终目标由代理决定，平台无法校验真实 IP。");
+        else if (!MODEL_PROXY_HOSTS.isEmpty()) org.slf4j.LoggerFactory.getLogger(HostAddressGuard.class)
+            .info("已为 {} 个模型域名启用代理解析，最终地址由可信代理解析，SSH 策略不变", MODEL_PROXY_HOSTS.size());
     }
 
     public static boolean isBlockedForConnection(String host, InetAddress address) {
