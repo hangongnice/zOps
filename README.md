@@ -4,6 +4,8 @@ zOps 将 Linux 主机监控、远程终端、文件管理、故障诊断和变�
 
 项目包含 Vue 3 网页端、Spring Boot 服务端和 Android 客户端，支持个人版与团队版。
 
+[答辩演示与实验记录](docs/答辩演示.md) 包含总体架构、AI 命令审批时序、核心数据关系及只读演示步骤。
+
 ## 界面预览
 
 ### AI 运维助手 · 排查磁盘告警
@@ -80,7 +82,7 @@ zOps 将 Linux 主机监控、远程终端、文件管理、故障诊断和变�
 
 ### 2. 启动服务端
 
-从项目根目录执行。下面的检查只报告缺失变量名，不打印密钥。
+从项目根目录执行。先用 `server\mvnw.cmd -v` 核对 Maven 实际使用的 JDK 版本，确保 `JAVA_HOME` 指向 JDK 25。下面的检查只报告缺失变量名，不打印密钥。
 
 ~~~powershell
 foreach ($key in 'AIOPS_DB_PASSWORD','AIOPS_JWT_SECRET','AIOPS_CREDENTIAL_KEY','AIOPS_INITIAL_SETUP_TOKEN') {
@@ -126,6 +128,20 @@ pnpm dev
 | web | pnpm typecheck | TypeScript 与 Vue 类型检查 |
 | web | pnpm test | Vitest 测试 |
 | web | pnpm build | 类型检查及前端生产构建 |
+| zops-mobile | pnpm test | 移动端单测 |
+| zops-mobile | pnpm build | 类型检查及移动端 Web 构建 |
+| zops-mobile | pnpm test:ui 和 pnpm test:android | 构建后使用 Chrome 测试模拟页面与原生桥接 |
+
+Windows 上先安装 `tools/requirements.txt` 中的 Python 依赖，将 `ZOPS_JAVA_HOME` 设为 JDK 25 目录。运行 `python -B tools/build.py --tests` 会测试服务端和网页端，校验 JAR 内的静态资源并替换本机 `deploy/zops.jar`。移动端单独验收。[CI 工作流](.github/workflows/verify.yml) 另用临时 MySQL 和 Redis 验证迁移、并发与会话状态。
+
+## 升级与部署注意事项
+
+- 先升级服务端，再升级网页和移动端。清除个人模型密钥时必须提供确认的厂商，旧客户端没有该参数会收到 400。若另一端已切换厂商，刷新配置并重新确认。
+- 独立端口部署个人版、团队版时均从各自服务的 `/` 进入。仅在反向代理对外提供 `/team-edition/` 前缀时开启 `AIOPS_TEAM_WORKSPACE=true`，并由代理在转发前去掉前缀。代理需保留浏览器访问的 Host、协议和端口，支持 WebSocket 升级。网页使用同源连接，终端和通知还接受 Android WebView 的 `https://localhost` 来源。
+- 正式 Android 包要求 HTTPS。已有客户端升级时须使用相同证书以及更大的版本号。构建脚本会在生成更新清单之前核对证书。
+- AI 默认最多 32 轮、总时长 1,800 秒，可用 `AIOPS_AGENT_MAX_ROUNDS` 和 `AIOPS_AGENT_MAX_TOTAL_SECONDS` 调整。显式设为 0 会关闭对应限制。普通 Chat 接口的工具调用要求 `finish_reason=tool_calls`，残缺响应会停止整批执行。
+- 主机改地址或端口后须重新核对 SSH 指纹。待核验主机暂不采集，相关任务可存为停用草稿。旧 SSH 告警结清只代表探测目标已变化，不说明旧主机恢复。
+- 优先使用分片上传。按容量设置 `SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE` 和 `SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE`，请求上限需为表单元数据留出空间。兼容入口的暂存目录由 `AIOPS_LEGACY_UPLOAD_TEMP` 指定，建议放在有独立配额的卷，并限制代理的请求体大小。
 
 ## 常见问题
 
