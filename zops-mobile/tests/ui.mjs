@@ -133,6 +133,7 @@ async function run(width, height, night, full = false) {
     moved = false
   let plan = null,
     runs = 0
+  let addedHost
   let hostWrites = 0,
     locks = 0,
     controls = 0,
@@ -489,13 +490,21 @@ async function run(width, height, night, full = false) {
       case '/hosts':
         if (req.method() === 'POST') {
           hostWrites++
-          return ok({ ...body, id: 8 })
+          addedHost = { ...body, password: undefined, id: 8, canManage: full }
+          return ok(addedHost)
         }
         return ok(
           hosts.map((h) =>
             h.hostId === 1 ? h1 : { id: h.hostId, name: h.name, env: h.hostId < 4 ? '生产' : '预发' }
           )
         )
+      case '/hosts/8':
+        if (req.method() === 'PUT') addedHost.host = body.host
+        return ok(addedHost)
+      case '/hosts/8/fingerprint':
+        return ok({ ok: true, hostKeyFp: 'fixture-' + addedHost.host, hostKeyType: 'ssh-ed25519' })
+      case '/collaboration/locks/HOST/8':
+        return ok(null)
       case '/hosts/1':
         if (req.method() === 'PUT') {
           if (
@@ -575,8 +584,15 @@ async function run(width, height, night, full = false) {
             color: '#19837e'
           }
         ])
+      case '/llm/my/clear-key':
+        assert.equal(u.searchParams.get('provider'), 'deepseek')
+        return r.fulfill({ json: { code: 409, message: '当前模型厂商已变更，请刷新后重新确认' }, headers })
+      case '/llm/my/test':
+        return ok({ok:true,durationMs:87})
       case '/llm/my':
         return ok({
+          providers:[{id:'deepseek',displayName:'DeepSeek',usable:true},{id:'grok',displayName:'Grok',usable:true},{id:'custom',displayName:'自定义',usable:false}],
+          savedByUser:{provider:'deepseek',saved:{deepseek:{hasKey:true,maskedKey:'key****',model:body?.model || 'DeepSeek-V4'}}},
           provider: 'deepseek',
           model: body?.model || 'DeepSeek-V4',
           hasKey: true,
@@ -585,7 +601,7 @@ async function run(width, height, night, full = false) {
           webSearchEnabled: true
         })
       case '/llm/my/models':
-        return ok({ ok: true, models: ['DeepSeek-V4', 'Test-model'] })
+        return ok({ ok: true, models: ['DeepSeek-V4', 'Test-model', ...Array.from({length:93},(_,i)=>'other-'+i)] })
       case '/llm/my/web-search':
         return ok({
           provider: 'deepseek',
@@ -948,9 +964,27 @@ async function run(width, height, night, full = false) {
       await check('发布前核对')
       await close()
       await click('模型设置')
-      await click('获取可用模型')
-      await click('Test-model')
+      await click('清除已存密钥')
+      await check('清除 DeepSeek 密钥？')
       await confirm()
+      await check('当前模型厂商已变更')
+      const vendor=page.getByLabel('模型厂商')
+      await vendor.selectOption('grok')
+      await page.getByLabel('个人 API Key').fill('fixture-key')
+      await vendor.selectOption('deepseek')
+      assert.equal(await page.getByLabel('个人 API Key').inputValue(),'')
+      await click('测试连接')
+      await confirm()
+      await check('测试通过')
+      await click('获取可用模型')
+      await check('Test-model')
+      assert.equal(await page.locator('.model-results button').count(),95)
+      await page.getByLabel('搜索模型').fill('TEST-model')
+      assert.equal(await page.locator('.model-results button').count(),1)
+      await click('Test-model')
+      await click('保存配置')
+      await confirm()
+      await click('完成')
       await check('Test-model')
       await click('智能搜索')
       await click('关闭智能搜索')
@@ -1131,6 +1165,18 @@ async function run(width, height, night, full = false) {
     await shot('new-host')
     await click('保存主机')
     await click('确认保存')
+    if (full) {
+      await check('fixture-ops.test')
+      await click('取消')
+      await page.getByLabel('IP 或域名').fill('corrected.test')
+      await page.getByLabel('SSH 密码').fill('new-password')
+      await click('保存主机')
+      await click('确认保存')
+      await check('fixture-corrected.test')
+      await click('取消')
+      assert.equal(await page.getByLabel('IP 或域名').isEnabled(), true)
+      await back()
+    } else await check('请联系团队管理员核对 SSH 指纹')
     await check('api-gz-01')
     assert.equal(hostWrites, 1)
     await page.getByRole('searchbox').fill('api-')

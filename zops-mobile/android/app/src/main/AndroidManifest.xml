@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
-        android:allowBackup="false" android:usesCleartextTraffic="true"
+        android:allowBackup="false" android:usesCleartextTraffic="${cleartextAllowed}"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -4,7 +4,7 @@
   "webDir": "dist",
   "android": {
     "adjustMarginsForEdgeToEdge": "auto",
-    "allowMixedContent": true
+    "allowMixedContent": false
   },
   "server": {
     "androidScheme": "https"

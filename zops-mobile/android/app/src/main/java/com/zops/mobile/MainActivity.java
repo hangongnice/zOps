@@ -13,6 +13,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AssistantBridge.class);
         registerPlugin(AppUpdates.class);
         super.onCreate(state);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            getBridge().getWebView().getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
         // The native client uses bearer auth, never cookies left by a prior installation.
         CookieHandler.setDefault(null);
     }

@@ -17,7 +17,21 @@ try {
 finally { Pop-Location }
 $output="android\app\build\outputs\apk\$variant"
 $app = "$output\app-$variant.apk"
-Invoke-BuildStep "$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat" @('verify','--verbose',$app)
+$signer = "$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat"
+$verification = Invoke-BuildStep $signer @('verify','--verbose','--print-certs',$app)
+$verification
+if ($Update) {
+    $expected = $env:ZOPS_ANDROID_CERT_SHA256
+    if (!$expected -and (Test-Path -LiteralPath '.env.local')) {
+        $line = Select-String -LiteralPath '.env.local' -Pattern '^ZOPS_ANDROID_CERT_SHA256=([0-9a-fA-F]{64})$'
+        if ($line.Count -eq 1) { $expected = $line.Matches[0].Groups[1].Value }
+    }
+    if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Set ZOPS_ANDROID_CERT_SHA256 to the trusted update certificate digest' }
+    $certs = @($verification | Where-Object { $_ -match '^Signer #\d+ certificate SHA-256 digest:' })
+    if ($certs.Count -ne 1 -or $certs[0].Trim() -ne "Signer #1 certificate SHA-256 digest: $expected") {
+        throw 'APK signing certificate differs from the installed update channel'
+    }
+}
 New-Item outputs -ItemType Directory -Force | Out-Null
 $metadata=Get-Content -LiteralPath "$output\output-metadata.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $entry=$metadata.elements[0]

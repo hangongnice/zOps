@@ -37,7 +37,14 @@ function reload() {
   void refresh()
   void alerts.refresh()
 }
+const asset = computed(() => hosts.value.find(t => same(t.id,id)))
+const pending = computed(() => asset.value?.hostKeyFp === null || asset.value?.hostKeyFp === '')
 function probe() {
+  if (pending.value) {
+    if (asset.value?.canManage) void router.push('/host-edit/' + id + '?verify=1')
+    else tell('请联系主机管理员确认 SSH 指纹')
+    return
+  }
   void run(async () => {
     const r = await api().post<{ online: boolean; error?: string }>('/hosts/' + id + '/probe', {}, 60000)
     tell(r.online ? '主机可达' : r.error || '探测失败')
@@ -70,7 +77,7 @@ function open(a: AlertItem) {
       <div class="between">
         <span class="flex"
           ><span class="badge" v-if="env(h)">{{ env(h) }}</span
-          ><span class="badge" :class="reachable(h) ? 'green' : 'amber'">{{ statusLabel(h) }}</span></span
+          ><span class="badge" :class="reachable(h) ? 'green' : 'amber'">{{ pending ? '待确认指纹' : statusLabel(h) }}</span></span
         ><small>采集于 {{ when(h.collectedAt) }}</small>
       </div>
       <div class="sub">{{ h.address }} · {{ h.osDesc || '系统未知' }}</div>
@@ -112,7 +119,7 @@ function open(a: AlertItem) {
       </div>
       <div class="head">
         <h2>主机工具</h2>
-        <button class="link" @click="probe" :disabled="busy">探测可达性</button>
+        <button class="link" @click="probe" :disabled="busy">{{ pending ? '核对 SSH 指纹' : '探测可达性' }}</button>
       </div>
       <div class="card group">
         <Row

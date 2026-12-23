@@ -5,7 +5,7 @@ import Frame from '../components/Frame.vue'
 import I from '../components/I.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted } from 'vue'
-import { fleet, filter, search, sync, refreshing, env, errors } from '../lib/state'
+import { hosts, fleet, filter, search, sync, refreshing, env, errors } from '../lib/state'
 import { percent, reachable, statusLabel } from '../lib/rules'
 import type { HostSummary } from '../lib/models'
 const route = useRoute(),
@@ -26,6 +26,7 @@ const matches = (h: HostSummary, f: string) =>
         : f === '离线'
           ? h.status === 'offline'
           : true
+const pending = computed(() => new Set(hosts.value.filter(h => h.hostKeyFp === null || h.hostKeyFp === '').map(h => String(h.id))))
 const items = computed(() =>
   (fleet.value?.hosts || []).filter(
     (h) =>
@@ -88,7 +89,7 @@ onMounted(() => {
           >
           <span v-if="h.openAlerts" class="badge red">{{ h.openAlerts }} 告警</span>
           <span :class="reachable(h) ? 'green' : h.status === 'offline' && !h.stale ? 'muted' : 'amber'"
-            ><i class="dot" /> {{ statusLabel(h) }}</span
+            ><i class="dot" /> {{ pending.has(String(h.hostId)) ? '待确认指纹' : statusLabel(h) }}</span
           > </span
         ><small class="block">{{ h.address }}</small
         ><span class="sp block" />

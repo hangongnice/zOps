@@ -83,7 +83,7 @@ function login() {
       c.base.startsWith('http:') &&
       !(await ask(
         '当前地址使用明文 HTTP',
-        '登录信息、终端内容可能在网络中被读取。建议改用 HTTPS。仅在可信隔离环境中继续。',
+        '正式版仅支持 HTTPS。调试包的 HTTP 连接可能暴露登录信息和终端内容，仅在可信隔离环境中继续。',
         '继续连接',
         true
       ))
@@ -207,7 +207,7 @@ function login() {
           <span>保持登录</span>
           <small>仅限此设备</small>
         </label>
-        <small v-if="android && !secure">HTTP 连接仅本次有效，使用 HTTPS 可保持登录。</small>
+        <small v-if="android && !secure">正式版请使用 HTTPS。调试包的 HTTP 连接仅本次有效。</small>
         <div v-if="error" role="alert" class="chip bad">{{ error }}</div>
         <button class="btn primary">{{ busy ? '连接中…' : change ? '保存新密码' : '登录' }}</button>
       </fieldset>

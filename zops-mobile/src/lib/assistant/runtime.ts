@@ -3,6 +3,16 @@ import type { AgentSession } from '../models'
 import { restoreSessionHistory } from './sessionHistory.ts'
 import { routeId } from '../entityId.ts'
 export interface AiConfig {
+  providers?: { id: string; displayName: string; baseUrl: string; usable: boolean; note?: string }[]
+  savedByUser?: {
+    provider: string
+    saved: Record<string, {
+      model: string; hasKey: boolean; maskedKey: string; keyUnreadable?: boolean
+      customBaseUrl: string; contextWindow: number; effort: string
+    }>
+  }
+  maskedKey?: string
+  webSearchMaskedKey?: string
   speechEnabled?: boolean
   speechKeyConfigured?: boolean
   model?: string

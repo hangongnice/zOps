@@ -39,6 +39,10 @@ public class ZopsHttp extends Plugin {
                 call.reject("服务地址无效");
                 return;
             }
+            if (url.getProtocol().equals("http") && !android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted()) {
+                call.reject("正式版仅支持 HTTPS，请修改服务地址");
+                return;
+            }
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(Math.min(120000, call.getInt("timeout", 20000)));

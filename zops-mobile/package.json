@@ -1,8 +1,8 @@
 {
   "name": "zops-mobile",
   "private": true,
-  "version": "2.7.2",
-  "releaseNotes": "恢复棱镜为默认皮肤，保留潮汐和各自的明暗偏好。值班页底部可展开资源趋势与主机排名。",
+  "version": "2.8.1",
+  "releaseNotes": "修复跨端切换厂商后清错密钥、主机核验重试与团队权限提示。正式版要求 HTTPS，升级前请确认服务器地址。",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

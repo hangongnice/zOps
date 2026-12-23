@@ -32,6 +32,7 @@ import { routeId, type EntityId } from '../lib/entityId'
 import { same } from '../lib/rules'
 import type { AgentSession } from '../lib/models'
 import type { HostGroup } from '../lib/opsModels'
+import ModelConnection from '../components/assistant/ModelConnection.vue'
 import { opsShortcuts, THINK_OPTIONS } from '../lib/assistant/scenarios'
 import {
   attachmentStatus,
@@ -108,15 +109,6 @@ const groups = useLoad(() => client.get<HostGroup[]>('/host-groups'))
 const spaces = useLoad(() => client.get<Workspace[]>('/workspaces'))
 const experts = useLoad(() => client.get<Expert[]>('/agent/panel/roles'))
 const config = useLoad(() => client.get<AiConfig>('/llm/my'))
-const models = useLoad(async () => {
-  const r = await client.post<{ ok: boolean; models: string[]; error?: string }>(
-    '/llm/my/models',
-    null,
-    70000
-  )
-  if (!r.ok) throw Error(r.error || '无法获取可选模型')
-  return r.models
-}, false)
 const library = useLoad(() => client.get<{ items: Attachment[] }>('/attachments?page=0'), false)
 const workName = computed(() => spaces.data.value?.find((w) => same(w.id, workspace.value))?.name || '未分组')
 const selectedId = computed(() => (sid ? session.value?.hostId : target.value))
@@ -143,7 +135,7 @@ const model = computed(
 )
 const modelIssue = computed(() =>
   cfg.value?.hasKey === false && !cfg.value?.freeModel?.usingFree
-    ? '请先在网页版模型设置中配置可用模型。'
+    ? '请在模型设置中添加个人 API Key 并选择模型。'
     : ''
 )
 const modeLabel = computed(() =>
@@ -386,23 +378,17 @@ async function enhance() {
     enhancing.value = false
   }
 }
-async function savePreference(next?: string) {
-  const search = next === undefined
-  if (locked.value || running.value || (search && !canSearch.value)) return
-  if (
-    !(await ask(
-      search ? '更改智能搜索偏好？' : '切换当前模型？',
-      (search ? (searching.value ? '关闭' : '开启') + '智能搜索' : next) + '\n该操作会同步到当前账号网页版。',
-      '确认更改'
-    ))
-  )
-    return
+function applyModelConfig(value: AiConfig) {
+  config.data.value = value
+  const index = THINK_OPTIONS.findIndex(o => o.value === value.effort)
+  if (index >= 0) level.value = index
+}
+async function savePreference() {
+  if (locked.value || running.value || !canSearch.value) return
+  if (!(await ask('更改智能搜索偏好？', (searching.value ? '关闭' : '开启') + '智能搜索并同步到网页版。', '确认更改'))) return
   hide()
   await run(async () => {
-    const result = search
-      ? await client.post<AiConfig>('/llm/my/web-search', { enabled: !searching.value })
-      : await client.post<AiConfig>('/llm/my', { model: next })
-    config.data.value = result
+    config.data.value = await client.post<AiConfig>('/llm/my/web-search', { enabled: !searching.value })
     tell('账号偏好已更新')
   })
 }
@@ -1017,25 +1003,10 @@ onBeforeUnmount(() => {
           <p v-if="modelIssue || config.error.value" class="ai-muted">
             {{ modelIssue || config.error.value }}
           </p>
-          <button
-            class="text-link"
-            v-if="!modelIssue"
-            @click="models.refresh()"
-            :disabled="busy || models.loading.value || running"
-          >
-            {{ models.loading.value ? '正在获取…' : '获取可用模型' }}
-          </button>
-          <p class="ai-muted" v-if="models.error.value">{{ models.error.value }}</p>
-          <button
-            v-for="v in models.data.value"
-            class="pick-row"
-            :disabled="model === v || busy || running"
-            @click="savePreference(v)"
-          >
-            {{ v }}<I name="check" v-if="model === v" />
-          </button>
+          <ModelConnection v-if="cfg" :config="cfg" :disabled="busy || running || config.loading.value"
+            @updated="applyModelConfig" />
         </template>
-        <h3>思考强度</h3>
+        <h3>本机思考强度</h3>
         <div class="segmented">
           <button
             v-for="(v, i) in THINK_OPTIONS"
@@ -1067,7 +1038,7 @@ onBeforeUnmount(() => {
         <p class="ai-muted">
           {{
             !cfg?.webSearchSupported
-              ? '当前模型未配置搜索服务，可在网页端模型设置中配置。'
+              ? '请在模型设置中检查个人搜索密钥和平台权限。'
               : !canSearch
                 ? '当前目标未开放智能搜索。'
                 : '开启后，平台可按需调用搜索服务。设置将同步到当前账号。'

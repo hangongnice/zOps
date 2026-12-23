@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, auth, teams, tell, sync, useLoad } from '../lib/state'
 import { ask } from '../lib/ui'
@@ -44,6 +44,7 @@ onBeforeRouteLeave(
 )
 function save(remove = false) {
   let success = ''
+  let saved: Host | undefined
   void run(async () => {
     const c = api(),
       h = original.value
@@ -76,16 +77,31 @@ function save(remove = false) {
       await withLock('HOST', id, remove ? '删除主机' : '编辑主机', async () => {
         checkHost(h, await c.get<Host>(path))
         if (remove) await commit(() => c.remove(path))
-        else await commit(() => c.put(path, body))
+        else saved = await commit(() => c.put<Host>(path, body))
       })
-    else await commit(() => c.post('/hosts', body))
+    else saved = await commit(() => c.post<Host>('/hosts', body))
     done.value = true
     success = remove ? '主机已删除' : '主机已保存'
     await sync()
   }).then(async () => {
     if (success && auth.value) {
       if (remove) await router.replace('/hosts')
-      else router.back()
+      else if (saved?.canManage && !saved.hostKeyFp) {
+        if (id && same(saved.id, id)) {
+          original.value = saved
+          f.value = draft(saved)
+          done.value = false
+          verify()
+        } else await router.replace('/host-edit/' + saved.id + '?verify=1')
+      } else {
+        if (saved && !saved.canManage && !saved.hostKeyFp) success += '，请联系团队管理员核对 SSH 指纹'
+        const stop = router.afterEach(() => {
+          stop()
+          // App 在切换页面时清空上一页的提示。
+          void nextTick(() => tell(success))
+        })
+        return router.back()
+      }
       tell(success)
     }
   })
@@ -97,7 +113,7 @@ function verify(test = false) {
     if (!h || !canCheck.value) return
     const c = api()
     feedback.value = ''
-    if (test) {
+    if (test && h.hostKeyFp) {
       if (!(await ask('测试 SSH 连接？', identity.value, '测试连接'))) return
       const r = await c.post<{ connected: boolean; errorMessage?: string; durationMs: number }>(
         path + '/test',
@@ -141,13 +157,23 @@ function verify(test = false) {
         c.post(path + '/fingerprint/confirm', {
           hostKeyFp: p.hostKeyFp,
           observedFp: p.hostKeyFp,
+          expectedHost: h.host, expectedPort: h.port,
           hostKeyType: p.hostKeyType
         })
       )
     })
     original.value = await c.get<Host>(path)
-    feedback.value = '指纹已更新'
+    feedback.value = '指纹已更新，正在测试连接'
+    const result = await c.post<{connected:boolean;errorMessage?:string}>(path + '/test', {}, 60000)
+    if (result.connected) {
+      const sample = await c.post(path + '/metrics/collect', {}, 60000)
+      feedback.value = sample ? '已连接并完成首次采集' : '连接成功，暂未采集到数据'
+    } else feedback.value = result.errorMessage || 'SSH 连接失败'
+    await sync()
   })
+}
+if (useRoute().query.verify === '1') {
+  watch(original, h => { if (h && !h.hostKeyFp) verify() }, { once: true, flush: 'post' })
 }
 </script>
 <template>
