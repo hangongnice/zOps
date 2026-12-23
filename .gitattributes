@@ -1,0 +1,4 @@
+# Preserve the exact bytes required by the migration contract on Windows.
+/sql/migrations.list text eol=lf
+/sql/118_distributed_coordination.sql text eol=lf
+/server/src/main/resources/db/migration/V118__distributed_coordination.sql text eol=lf

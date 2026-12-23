@@ -1,5 +1,8 @@
 name: Verify zOps
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 
@@ -25,6 +28,14 @@ jobs:
         run: |
           $env:ZOPS_JAVA_HOME = $env:JAVA_HOME
           python -B tools/build.py --tests
+  mobile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g pnpm@11.21.0
       - name: Test mobile web and native bridge
         working-directory: zops-mobile
         run: |
