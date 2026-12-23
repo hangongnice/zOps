@@ -602,16 +602,14 @@ public class HostDatabaseService {
         envelope.put("target", targetMap);
         envelope.put("payload", payload == null ? Map.of() : payload);
 
-        String payloadB64 = Base64.getEncoder().encodeToString(
-            json.writeValueAsString(envelope).getBytes(StandardCharsets.UTF_8));
-        String command = "python3 -c 'import base64,gzip;exec(gzip.decompress(base64.b64decode(\"" + HELPER_B64 + "\")))' <<'__OPSMIND_DB_EOF__'\n"
-            + payloadB64 + "\n__OPSMIND_DB_EOF__";
+        byte[] input = Base64.getEncoder().encode(json.writeValueAsBytes(envelope));
+        String command = "python3 -c 'import base64,gzip;exec(gzip.decompress(base64.b64decode(\"" + HELPER_B64 + "\")))'";
 
         try (SshReadGate.Permit ignored = gate.acquire(ctx.host().getId())) {
             long started = System.nanoTime();
             SshExecutor.SshExecResult r;
             try {
-                r = ssh.exec(ctx.host(), ctx.sshPassword(), command, timeoutSec);
+                r = ssh.execWithInput(ctx.host(), ctx.sshPassword(), command, timeoutSec, input);
             } catch (RuntimeException e) {
                 long ms = (System.nanoTime() - started) / 1_000_000;
                 recordAudit(ctx, auditKind, false, "SSH 执行异常", null, ms);

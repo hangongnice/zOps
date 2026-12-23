@@ -64,8 +64,9 @@ class ManagedWriteMatrixTest {
         ReflectionTestUtils.setField(grants, "hosts", repo);
         ReflectionTestUtils.setField(grants, "teams", teams);
         ReflectionTestUtils.setField(managed, "enabled", enabled);
-        when(ssh.exec(eq(host), anyString(), anyString(), anyInt())).thenReturn(
-                new SshExecutor.SshExecResult(0,"{\"ok\":true,\"data\":{}}","",1,false,null));
+        var response = new SshExecutor.SshExecResult(0,"{\"ok\":true,\"data\":{}}","",1,false,null);
+        when(ssh.exec(eq(host), anyString(), anyString(), anyInt())).thenReturn(response);
+        when(ssh.execWithInput(eq(host), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(response);
     }
 
     @ParameterizedTest
@@ -102,11 +103,19 @@ class ManagedWriteMatrixTest {
                 () -> containers.remove(7L,"abcdef123456",false,"fixture"),
                 () -> device.setHostname(7L,"test-node","fixture"),
                 () -> vm.operate(7L,"demo","start","fixture"),
-                () -> database.controlService(7L,target,"start","fixture"),
                 () -> admin.control(5L,"fixture","start"),
                 () -> firewall.setIcmp(7L,"fixture",true));
         for (boolean enabled : new boolean[]{false,true}) {
             ReflectionTestUtils.setField(managed,"enabled",enabled);
+            clearInvocations(ssh);
+            if (enabled && authorized) {
+                database.controlService(7L,target,"start","fixture");
+                verify(ssh).execWithInput(eq(host), anyString(), anyString(), anyInt(), any(byte[].class));
+            } else {
+                assertEquals(403, assertThrows(BizException.class,
+                    () -> database.controlService(7L,target,"start","fixture")).getCode());
+                verifyNoInteractions(ssh);
+            }
             for (var action : writes) {
                 clearInvocations(ssh);
                 if (enabled && authorized) {

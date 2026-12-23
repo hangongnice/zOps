@@ -26,6 +26,72 @@ class DatabaseBackupRestoreTest(unittest.TestCase):
         backup_dir.start()
         self.addCleanup(backup_dir.stop)
 
+    def test_host_client_credentials_are_temporary_even_on_failure(self):
+        for engine, program in [('mysql', 'mysql'), ('postgres', 'psql')]:
+            with self.subTest(engine=engine), self.assertRaises(subprocess.TimeoutExpired):
+                with database.client_login({'engine': engine}, 'fixture-credential', program, []) as cmd:
+                    self.assertNotIn('fixture-credential', str(cmd))
+                    path = Path(cmd[1].split('=', 1)[1])
+                    self.assertTrue(path.is_file())
+                    if database.os.name == 'posix':
+                        self.assertEqual(0o600, path.stat().st_mode & 0o777)
+                        self.assertIn('fixture-credential', path.read_text())
+                    raise subprocess.TimeoutExpired(program, 10)
+            self.assertFalse(path.exists())
+
+    def test_container_credentials_use_stdin_and_cleanup_on_timeout(self):
+        file = '/tmp/zops-db.0123456789'
+        for engine, program in [('mysql', 'mysqldump'), ('postgres', 'pg_dump')]:
+            target = {'engine': engine, 'source': 'docker', 'name': 'fixture-db'}
+            with self.subTest(engine=engine), patch.object(database, 'run_cmd') as run:
+                run.return_value = subprocess.CompletedProcess([], 0, file, '')
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    with database.client_login(target, 'fixture:a\\b', program, []) as cmd:
+                        self.assertIn(file, str(cmd))
+                        self.assertNotIn('fixture:a', str(cmd))
+                        raise subprocess.TimeoutExpired(program, 10)
+                first = run.call_args_list[0]
+                self.assertNotIn('fixture:a', str(first.args))
+                expected = '*:*:*:*:fixture\\:a\\\\b\n' if engine == 'postgres' else '[client]\npassword="fixture:a\\\\b"\n'
+                self.assertEqual(expected, first.kwargs['stdin_text'])
+                self.assertEqual(['rm', '-f', '--', file], run.call_args.args[0][-4:])
+
+    def test_account_management_sql_is_not_in_client_arguments(self):
+        with patch.object(database.shutil, 'which', return_value='mysql'), patch.object(database, 'run_cmd') as run:
+            run.return_value = subprocess.CompletedProcess([], 0, '', '')
+            sql = "SELECT 'fixture-argument'"
+            database.mysql_exec({'engine': 'mysql', 'dbUser': 'reader', 'dbPassword': 'fixture-pass'}, None, sql)
+            self.assertNotIn('fixture-', str(run.call_args.args))
+            self.assertEqual(sql + '\n', run.call_args.kwargs['stdin_text'])
+
+    def test_redis_password_is_read_from_stdin_and_mongo_uses_private_file(self):
+        for engine in ['redis', 'mongodb', 'postgres']:
+            target = {'engine': engine, 'source': 'docker', 'name': 'fixture-db',
+                      'dbUser': 'reader', 'dbPassword': 'fixture-secret'}
+            calls = []
+
+            def run(args, **kwargs):
+                self.assertNotIn('fixture-secret', ' '.join(args))
+                self.assertNotIn('fixture-secret', str(kwargs.get('env')))
+                calls.append((args, kwargs.get('stdin_text')))
+                out = '/tmp/zops-db.0123456789' if 'sh' in args else 'OK'
+                return subprocess.CompletedProcess(args, 0, out, '')
+
+            with self.subTest(engine=engine), patch.object(database, 'run_cmd', side_effect=run):
+                if engine == 'redis':
+                    self.assertTrue(database.redis_exec(target, {}, ['PING'])[0])
+                    self.assertIn('--askpass', calls[0][0])
+                    self.assertEqual('fixture-secret\n', calls[0][1])
+                else:
+                    if engine == 'mongodb':
+                        self.assertTrue(database.mongo_exec(target, {}, 'db.version()')[0])
+                        self.assertIn('readFileSync', calls[1][0][-1])
+                    else:
+                        self.assertTrue(database.pg_exec(target, {}, 'SELECT 1')[0])
+                        self.assertIn('PGPASSFILE=/tmp/zops-db.0123456789', calls[1][0])
+                    self.assertIn('fixture-secret', calls[0][1])
+                    self.assertEqual('rm', calls[-1][0][-4])
+
     def restore(self):
         return database.do_backup_restore(
             {'engine': 'mysql', 'source': 'docker', 'name': 'opsmind-e2e-mariadb'}, None,

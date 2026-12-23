@@ -123,6 +123,8 @@ class Service:
     def app_settings(self):
         settings=dict(AIOPS_PROFILE='prod',AIOPS_BIND_ADDRESS='127.0.0.1',AIOPS_INSTANCE_EDITION=self.mode,AIOPS_TEAM_WORKSPACE='false',AIOPS_DB_URL=f'jdbc:mysql://127.0.0.1:3306/{self.schema}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&connectTimeout=5000&socketTimeout=60000', AIOPS_DB_USER=self.schema,AIOPS_DB_PASSWORD=self.cfg['db'],AIOPS_JWT_SECRET=self.cfg['jwt'],AIOPS_CREDENTIAL_KEY=self.cfg['credential'],AIOPS_INITIAL_SETUP_TOKEN=self.cfg['setup'],AIOPS_UPLOAD_DIR=str(self.path/'uploads'),AIOPS_LOG_DIR=str(self.path/'logs'),AIOPS_LEGACY_UPLOAD_TEMP=str(self.path/'legacy'))
         # envbase 会过滤 AIOPS_*，仅传递用户显式指定的托管开关。默认值由应用配置提供。
+        if os.getenv('AIOPS_TRUST_PROXY_DNS', '').lower() == 'true':
+            settings['AIOPS_TRUST_PROXY_DNS'] = 'true'
         if 'AIOPS_MANAGED_ENABLED' in os.environ:
             settings['AIOPS_MANAGED_ENABLED'] = os.environ['AIOPS_MANAGED_ENABLED']
         settings['AIOPS_RELEASE_ENABLED'] = os.environ.get('AIOPS_RELEASE_ENABLED', settings.get('AIOPS_MANAGED_ENABLED','true'))

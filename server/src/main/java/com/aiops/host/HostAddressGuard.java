@@ -41,9 +41,7 @@ public class HostAddressGuard {
         }
 
         for (InetAddress address : addresses) {
-            // 代理 fake-ip 段放行：本机开着 Clash TUN 时，域名会被解析到 198.18.0.0/15，
-            // 拦掉的话用户连一台正常公网主机都添加不了。
-            if (isBlocked(address) && !isProxyFakeIp(address)) {
+            if (isBlockedForConnection(host.trim(), address)) {
                 throw new BizException(400,
                     "不允许连接这个地址：" + address.getHostAddress()
                         + "（回环、链路本地、组播、云元数据与保留地址会被拒绝）");
@@ -102,18 +100,23 @@ public class HostAddressGuard {
             throw new BizException(400, "模型接口主机名无法解析：" + uri.getHost());
         }
 
-        validateLlmAddresses(addresses, allowInsecure);
+        // 保存时只能把代理分配的虚拟地址当作未解析，真正连接前仍按严格规则校验所有地址。
+        if (!strictDns && isHostName(uri.getHost())) {
+            addresses = java.util.Arrays.stream(addresses).filter(a -> !isProxyFakeIp(a)).toArray(InetAddress[]::new);
+            if (addresses.length == 0) return;
+        }
+        validateLlmAddresses(uri.getHost(), addresses, allowInsecure);
     }
 
     /** Validate every address; the HTTP connection manager uses these same resolved addresses. */
-    public static InetAddress[] validateLlmAddresses(InetAddress[] addresses, boolean allowInsecure) {
+    public static InetAddress[] validateLlmAddresses(String host, InetAddress[] addresses, boolean allowInsecure) {
         if (addresses == null || addresses.length == 0) {
             throw new BizException(400, "模型接口主机名无法解析");
         }
         for (InetAddress address : addresses) {
-            if (!isProxyFakeIp(address)
-                && (address.isLinkLocalAddress() || address.isMulticastAddress()
-                    || (isBlocked(address) && !address.isLoopbackAddress()))) {
+            if (!address.isLoopbackAddress() && isBlockedForConnection(host, address)) {
+                if (isProxyFakeIp(address))
+                    throw new BizException(400, "模型地址解析为代理虚拟 IP，请配置真实 DNS 或在可信的本机代理环境中显式启用代理解析");
                 throw new BizException(400,
                     "模型接口不能指向链路本地、组播或保留地址（含云元数据地址）："
                         + address.getHostAddress());
@@ -125,14 +128,25 @@ public class HostAddressGuard {
         return addresses;
     }
 
-    /**
-     * 198.18.0.0/15：Clash / Surge 等代理软件的 fake-ip 段。
-     *
-     * <p>开启 TUN 或 DNS 接管后，所有域名都会被解析到这段虚拟地址，由代理在本机还原成真实目标。
-     * 它既不是私网也不是云元数据地址，放行不会扩大 SSRF 面：代理没开时连接只会失败，
-     * 不会命中任何内网或元数据目标。模型接口与被管主机连接都放行——本机开着 Clash TUN
-     * 时，主机名同样会被解析成这一段，若拦掉，探测、采集与远程执行会全部失败。
-     */
+    private static final boolean TRUST_PROXY_DNS = Boolean.parseBoolean(System.getenv("AIOPS_TRUST_PROXY_DNS"));
+
+    static {
+        if (TRUST_PROXY_DNS) org.slf4j.LoggerFactory.getLogger(HostAddressGuard.class)
+            .warn("已显式信任代理 DNS。代理虚拟地址的最终目标由代理决定，平台无法校验真实 IP。");
+    }
+
+    public static boolean isBlockedForConnection(String host, InetAddress address) {
+        return isBlocked(address) && !trustedProxyAnswer(host, address, TRUST_PROXY_DNS);
+    }
+
+    static boolean trustedProxyAnswer(String host, InetAddress address, boolean trusted) {
+        return trusted && isProxyFakeIp(address) && isHostName(host);
+    }
+
+    private static boolean isHostName(String host) {
+        return host != null && host.matches("(?i)(?=.*[a-z])[a-z0-9._-]+");
+    }
+
     public static boolean isProxyFakeIp(InetAddress address) {
         byte[] b = address.getAddress();
         return b.length == 4 && (b[0] & 0xFF) == 198

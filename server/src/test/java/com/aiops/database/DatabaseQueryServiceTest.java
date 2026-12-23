@@ -81,17 +81,31 @@ class DatabaseQueryServiceTest {
     }
 
     @Test
+    void credentialsStayOnStdinAndUseClientSpecificEscaping() {
+        String secret = "x:\\\"#'测试";
+        String input = new String(DatabaseClient.input(instance, secret, "SELECT 1"), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("password=\"x:\\\\\\\"#'测试\"\nSELECT 1\n", input);
+        instance.setEngine(DbInstance.ENGINE_POSTGRES);
+        instance.setDbUser("a:b");
+        String pg = new String(DatabaseClient.input(instance, secret, null), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("127.0.0.1:" + instance.getPort() + ":*:a\\:b:x\\:\\\\\"#'测试\n", pg);
+        assertThrows(BizException.class, () -> DatabaseClient.input(instance, "a\nb", null));
+        instance.setEngine(DbInstance.ENGINE_REDIS);
+        assertEquals(secret, new String(DatabaseClient.input(instance, secret, null), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
     void redisTestRequiresActualPongAndNeverRunsSql() {
         instance.setEngine(DbInstance.ENGINE_REDIS);
         instance.setPort(16379);
         when(instances.decryptPassword(instance)).thenReturn("");
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(ok("PONG\n"));
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(ok("PONG\n"));
         assertTrue(service.test(5L, "alice") > 0);
         ArgumentCaptor<String> command = ArgumentCaptor.forClass(String.class);
-        verify(ssh).exec(eq(host), eq("ssh-pass"), command.capture(), anyInt());
+        verify(ssh).execWithInput(eq(host), eq("ssh-pass"), command.capture(), anyInt(), any(byte[].class));
         assertTrue(command.getValue().contains("PING"));
         assertFalse(command.getValue().contains("SELECT"));
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(ok("OK\n"));
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(ok("OK\n"));
         assertEquals(502, assertThrows(BizException.class,
             () -> service.test(5L, "alice")).getCode());
         assertEquals(400, assertThrows(BizException.class,
@@ -102,7 +116,7 @@ class DatabaseQueryServiceTest {
     @ValueSource(strings = {"TOPSECRET", "Sample42", "测试数据"})
     void clientFailurePropagatesBeforeParsingAndAuditHasNoRawSql(String marker) {
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             commands.add(command);
             if (command.contains("SELECT VERSION()")) {
@@ -133,7 +147,7 @@ class DatabaseQueryServiceTest {
 
     @Test
     void timeoutReturns504AndFixedAuditCategory() {
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             if (command.contains("SELECT VERSION()")) {
                 return ok("8.0.36");
@@ -153,7 +167,7 @@ class DatabaseQueryServiceTest {
     void postgresUsesPgOptionsAndNoSetCommandTagInData() {
         instance.setEngine(DbInstance.ENGINE_POSTGRES);
         instance.setPort(5432);
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(ok("42"));
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(ok("42"));
 
         DatabaseQueryService.QueryResult result = service.query(5L, null,
             "SELECT answer FROM t", "alice");
@@ -161,8 +175,10 @@ class DatabaseQueryServiceTest {
         assertEquals("42", result.rows().get(0).get(0));
 
         ArgumentCaptor<String> command = ArgumentCaptor.forClass(String.class);
-        verify(ssh).exec(eq(host), eq("ssh-pass"), command.capture(), anyInt());
+        verify(ssh).execWithInput(eq(host), eq("ssh-pass"), command.capture(), anyInt(), any(byte[].class));
         String c = command.getValue();
+        assertTrue(c.contains("PGPASSFILE="), c);
+        assertFalse(c.contains("PGPASSWORD=") || c.contains("db-pass"));
         assertTrue(c.contains("PGOPTIONS="), c);
         assertTrue(c.contains("default_transaction_read_only=on"), c);
         assertTrue(c.contains("statement_timeout=15000"), c);
@@ -174,11 +190,11 @@ class DatabaseQueryServiceTest {
 
     @Test
     void readsTablesAndRowsInADatabaseWithAnInternalHyphen() {
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(ok("result\nsamples"));
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(ok("result\nsamples"));
         assertEquals(List.of("samples"), service.tables(5L, "opsmind-e2e-data", "alice"));
         assertEquals(List.of(List.of("samples")), service.query(5L, "opsmind-e2e-data", "SELECT 1", "alice").rows());
         var commands = ArgumentCaptor.forClass(String.class);
-        verify(ssh, atLeastOnce()).exec(any(), anyString(), commands.capture(), anyInt());
+        verify(ssh, atLeastOnce()).execWithInput(any(), anyString(), commands.capture(), anyInt(), any(byte[].class));
         assertTrue(commands.getAllValues().stream().anyMatch(c -> c.contains("'opsmind-e2e-data'") && c.contains("SHOW TABLES")));
         assertEquals(400, assertThrows(BizException.class,
             () -> service.tables(5L, "-invalid", "alice")).getCode());
@@ -187,7 +203,7 @@ class DatabaseQueryServiceTest {
     @Test
     void mysqlSessionIsReadOnlyAndUsesExecutionBudget() {
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             commands.add(command);
             return command.contains("SELECT VERSION()") ? ok("8.0.36") : ok("1\n1");
@@ -197,6 +213,8 @@ class DatabaseQueryServiceTest {
 
         String query = commands.get(commands.size() - 1);
         assertTrue(query.contains("SET SESSION TRANSACTION READ ONLY"), query);
+        assertTrue(query.contains("--defaults-file=") && query.contains("umask 077") && query.contains("trap "));
+        assertFalse(query.contains("MYSQL_PWD") || query.contains("db-pass"));
         assertTrue(query.contains("--binary-mode"), query);
         assertTrue(query.contains("MAX_EXECUTION_TIME=15000"), query);
         assertTrue(query.contains("LIMIT 501"), query);
@@ -205,7 +223,7 @@ class DatabaseQueryServiceTest {
     @Test
     void mariadbUsesItsOwnStatementTimeoutVariable() {
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             commands.add(command);
             return command.contains("SELECT VERSION()")
@@ -223,7 +241,7 @@ class DatabaseQueryServiceTest {
     void probeFailureUsesNoVendorVariableAndDoesNotRetryLongQuery() {
         int[] calls = {0};
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             calls[0]++;
             String command = inv.getArgument(2);
             commands.add(command);
@@ -247,7 +265,7 @@ class DatabaseQueryServiceTest {
     @Test
     void vendorCacheIsBoundToHostAndPort() {
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             commands.add(command);
             return command.contains("SELECT VERSION()") ? ok("8.0.36") : ok("1\n1");
@@ -277,7 +295,7 @@ class DatabaseQueryServiceTest {
     @Test
     void testRequiresExactSelectOneRow() {
         List<String> commands = new ArrayList<>();
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             commands.add(command);
             if (command.contains("SELECT VERSION()")) {
@@ -294,7 +312,7 @@ class DatabaseQueryServiceTest {
 
     @Test
     void testRejectsSuccessWithNonSelectOneOutput() {
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             return command.contains("SELECT VERSION()") ? ok("8.0.36") : ok("connection refused");
         });
@@ -305,7 +323,7 @@ class DatabaseQueryServiceTest {
 
     @Test
     void zeroRowsAreValidSuccess() {
-        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenAnswer(inv -> {
+        when(ssh.execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class))).thenAnswer(inv -> {
             String command = inv.getArgument(2);
             return command.contains("SELECT VERSION()") ? ok("8.0.36") : ok("id\tname\n");
         });
@@ -323,7 +341,7 @@ class DatabaseQueryServiceTest {
         BizException e = assertThrows(BizException.class, () ->
             service.query(5L, null, "DELETE FROM users", "alice"));
         assertEquals(400, e.getCode());
-        verify(ssh, never()).exec(any(), anyString(), anyString(), anyInt());
+        verify(ssh, never()).execWithInput(any(), anyString(), anyString(), anyInt(), any(byte[].class));
     }
 
     private static SshExecutor.SshExecResult ok(String stdout) {

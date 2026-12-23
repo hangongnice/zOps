@@ -39,17 +39,18 @@ class HostAddressGuardTest {
         assertDoesNotThrow(() -> guard.assertAllowed("192.168.1.10"));
     }
 
-    /**
-     * 本机开着 Clash / Surge 的 TUN 或 DNS 接管时，域名会解析到 198.18.0.0/15 的
-     * fake-ip 段。这一段既不是私网也不是云元数据，放行只会连到用户自己配置的主机；
-     * 不放行的话，探测、指标采集与远程执行在开了代理的机器上会全部失败。
-     */
     @Test
-    void allowsProxyFakeIpRange() throws Exception {
-        assertTrue(HostAddressGuard.isProxyFakeIp(java.net.InetAddress.getByName("198.18.0.17")));
-        assertTrue(HostAddressGuard.isProxyFakeIp(java.net.InetAddress.getByName("198.19.255.1")));
-        assertFalse(HostAddressGuard.isProxyFakeIp(java.net.InetAddress.getByName("198.51.100.7")));
-        assertDoesNotThrow(() -> guard.assertAllowed("198.18.0.17"));
+    void proxyAnswersRequireAnOptInAndAHostname() throws Exception {
+        for (String literal : new String[]{"198.18.0.17", "198.19.255.1"}) {
+            var address = java.net.InetAddress.getByName(literal);
+            assertTrue(HostAddressGuard.isProxyFakeIp(address));
+            assertFalse(HostAddressGuard.trustedProxyAnswer("example.com", address, false));
+            assertTrue(HostAddressGuard.trustedProxyAnswer("example.com", address, true));
+            assertFalse(HostAddressGuard.trustedProxyAnswer(literal, address, true));
+            assertThrows(BizException.class, () -> guard.assertAllowed(literal));
+        }
+        assertFalse(HostAddressGuard.trustedProxyAnswer("example.com",
+            java.net.InetAddress.getByName("169.254.169.254"), true));
     }
 
     @Test

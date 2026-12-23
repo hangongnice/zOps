@@ -350,14 +350,12 @@ public class DatabaseAdminService {
 
     private String runSql(Ctx c, String sql, String kind) {
         DbInstance d = c.instance();
-        String command = "MYSQL_PWD=" + DatabaseSqlGuard.shellQuote(c.dbPassword())
-            + " mysql -h 127.0.0.1 -P " + d.getPort()
+        String command = DatabaseClient.MYSQL + "-h 127.0.0.1 -P " + d.getPort()
             + " -u " + DatabaseSqlGuard.shellQuote(d.getDbUser())
-            + " --batch -N --default-character-set=utf8mb4"
-            + " --connect-timeout=" + CONNECT_TIMEOUT_SECONDS
-            + " -e " + DatabaseSqlGuard.shellQuote(sql) + " 2>&1";
+            + " --binary-mode --batch -N --default-character-set=utf8mb4"
+            + " --connect-timeout=" + CONNECT_TIMEOUT_SECONDS + " 2>&1";
         // mariadb/mysql 客户端会把 "WARNING: ..." 打到 stdout，混进数据里就成了库名/版本
-        return stripNoise(run(c, command, kind));
+        return stripNoise(run(c, command, kind, DatabaseClient.input(d, c.dbPassword(), sql)));
     }
 
     /** 去掉客户端的告警行，只留真正的数据行。 */
@@ -378,11 +376,16 @@ public class DatabaseAdminService {
     }
 
     private String run(Ctx c, String command, String kind) {
+        return run(c, command, kind, null);
+    }
+
+    private String run(Ctx c, String command, String kind, byte[] input) {
         try (SshReadGate.Permit ignored = gate.acquire(c.instance().getHostId())) {
             long started = System.nanoTime();
             SshExecutor.SshExecResult r;
             try {
-                r = ssh.exec(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS);
+                r = input == null ? ssh.exec(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS)
+                    : ssh.execWithInput(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS, input);
             } catch (RuntimeException e) {
                 long ms = (System.nanoTime() - started) / 1_000_000;
                 record(c, kind, false, "SSH 执行异常", null, ms);

@@ -282,11 +282,7 @@ final class SshSessionFactory {
     private static InetAddress resolveChecked(String host) throws JSchException {
         try {
             InetAddress target = InetAddress.getByName(host);
-            // 代理软件（Clash / Surge）开启 TUN 或 DNS 接管后，域名会被解析到 198.18.0.0/15
-            // 的 fake-ip 段，由代理在本机还原成真实目标。这一段既不是私网也不是云元数据地址，
-            // 连接只会落到用户自己配置的主机上，因此与模型接口采用同一口径放行。
-            if (com.aiops.host.HostAddressGuard.isBlocked(target)
-                && !com.aiops.host.HostAddressGuard.isProxyFakeIp(target)) {
+            if (com.aiops.host.HostAddressGuard.isBlockedForConnection(host, target)) {
                 throw new JSchException("拒绝连接该地址：" + target.getHostAddress()
                     + "（回环、链路本地、组播、云元数据与保留地址）");
             }

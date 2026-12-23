@@ -115,7 +115,7 @@ public class DatabaseQueryService {
         Ctx c = prepare(instanceId, operator);
         try (SshReadGate.Permit ignored = gate.acquire(c.instance().getHostId())) {
             if (DbInstance.ENGINE_REDIS.equals(c.instance().getEngine())) {
-                RunOutcome out = runCommand(c, redisPingCommand(c.instance(), c.dbPassword()),
+                RunOutcome out = runCommand(c, redisPingCommand(c.instance()),
                     "Redis 连通性测试");
                 if (!"PONG".equals(out.stdout().strip())) {
                     throw new BizException(502, "Redis 连接测试没有返回预期的 PONG");
@@ -231,15 +231,15 @@ public class DatabaseQueryService {
      */
     private void adminRun(Ctx c, String sql, String kind) {
         DbInstance d = c.instance();
-        String command = "MYSQL_PWD=" + DatabaseSqlGuard.shellQuote(c.dbPassword())
-            + " mysql -h 127.0.0.1 -P " + d.getPort()
+        String command = DatabaseClient.MYSQL + "-h 127.0.0.1 -P " + d.getPort()
             + " -u " + DatabaseSqlGuard.shellQuote(d.getDbUser())
             + " --default-character-set=utf8mb4 --connect-timeout=" + CONNECT_TIMEOUT_SECONDS
             + " -e " + DatabaseSqlGuard.shellQuote(sql) + " 2>&1";
+        byte[] input = DatabaseClient.input(c.instance(), c.dbPassword(), null);
         long started = System.nanoTime();
         SshExecutor.SshExecResult r;
         try {
-            r = ssh.exec(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS);
+            r = ssh.execWithInput(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS, input);
         } catch (RuntimeException e) {
             long ms = (System.nanoTime() - started) / 1_000_000;
             recordAudit(c, kind, false, "SSH 执行异常", null, ms);
@@ -283,16 +283,17 @@ public class DatabaseQueryService {
         }
         String vendor = vendor(c);
         String command = d.getEngine().equals(DbInstance.ENGINE_POSTGRES)
-            ? postgresCommand(d, c.dbPassword(), database, sql, limitRows)
-            : mysqlCommand(d, c.dbPassword(), database, sql, limitRows, vendor);
+            ? postgresCommand(d, database, sql, limitRows)
+            : mysqlCommand(d, database, sql, limitRows, vendor);
         return runCommand(c, command, kind);
     }
 
     private RunOutcome runCommand(Ctx c, String command, String kind) {
+        byte[] input = DatabaseClient.input(c.instance(), c.dbPassword(), null);
         long started = System.nanoTime();
         SshExecutor.SshExecResult r;
         try {
-            r = ssh.exec(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS);
+            r = ssh.execWithInput(c.host(), c.sshPassword(), command, SSH_TIMEOUT_SECONDS, input);
         } catch (RuntimeException e) {
             long ms = (System.nanoTime() - started) / 1_000_000;
             // 审计只记固定类别；异常文本可能含命令或连接细节，不落库。
@@ -311,12 +312,12 @@ public class DatabaseQueryService {
         return new RunOutcome(r.stdout() == null ? "" : r.stdout(), ms);
     }
 
-    private static String redisPingCommand(DbInstance d, String password) {
+    private static String redisPingCommand(DbInstance d) {
         String script = """
             import base64,socket,sys
             port=int(sys.argv[1])
             user=base64.b64decode(sys.argv[2])
-            password=base64.b64decode(sys.argv[3])
+            password=sys.stdin.buffer.read()
             def command(sock,stream,*args):
                 sock.sendall(b'*'+str(len(args)).encode()+b'\\r\\n'+b''.join(
                     b'$'+str(len(a)).encode()+b'\\r\\n'+a+b'\\r\\n' for a in args))
@@ -344,9 +345,7 @@ public class DatabaseQueryService {
         var encoder = java.util.Base64.getEncoder();
         return "python3 -c " + DatabaseSqlGuard.shellQuote(script) + " " + d.getPort() + " "
             + DatabaseSqlGuard.shellQuote(encoder.encodeToString(
-                (d.getDbUser() == null ? "" : d.getDbUser()).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-            + " " + DatabaseSqlGuard.shellQuote(encoder.encodeToString(
-                password.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                (d.getDbUser() == null ? "" : d.getDbUser()).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     private void recordAudit(Ctx c, String kind, boolean allowed, String reason,
@@ -414,10 +413,10 @@ public class DatabaseQueryService {
 
     private String probeVersion(Ctx c) {
         try {
-            String command = mysqlCommand(c.instance(), c.dbPassword(), null,
+            String command = mysqlCommand(c.instance(), null,
                 "SELECT VERSION()", false, "unknown");
-            SshExecutor.SshExecResult r = ssh.exec(c.host(), c.sshPassword(), command,
-                SSH_TIMEOUT_SECONDS);
+            SshExecutor.SshExecResult r = ssh.execWithInput(c.host(), c.sshPassword(), command,
+                SSH_TIMEOUT_SECONDS, DatabaseClient.input(c.instance(), c.dbPassword(), null));
             if (r != null && r.isSuccess() && r.stdout() != null && !r.stdout().isBlank()) {
                 return r.stdout().strip();
             }
@@ -427,14 +426,13 @@ public class DatabaseQueryService {
         return null;
     }
 
-    private static String mysqlCommand(DbInstance d, String password, String database,
+    private static String mysqlCommand(DbInstance d, String database,
                                        String sql, boolean limitRows, String vendor) {
         String body = limitRows ? DatabaseSqlGuard.withRowLimit(sql, MAX_ROWS) : sql;
         // 会话级只读：即使账号权限配置有误，写语句也会在数据库端被拒绝。
         String script = "SET SESSION TRANSACTION READ ONLY; " + mysqlTimeoutPrefix(vendor) + body;
         StringBuilder sb = new StringBuilder();
-        sb.append("MYSQL_PWD=").append(DatabaseSqlGuard.shellQuote(password)).append(' ')
-            .append("mysql -h 127.0.0.1 -P ").append(d.getPort())
+        sb.append(DatabaseClient.MYSQL).append("-h 127.0.0.1 -P ").append(d.getPort())
             .append(" -u ").append(DatabaseSqlGuard.shellQuote(d.getDbUser()))
             .append(" --binary-mode --batch --default-character-set=utf8mb4")
             .append(" --connect-timeout=").append(CONNECT_TIMEOUT_SECONDS);
@@ -463,7 +461,7 @@ public class DatabaseQueryService {
         return "";
     }
 
-    private static String postgresCommand(DbInstance d, String password, String database,
+    private static String postgresCommand(DbInstance d, String database,
                                           String sql, boolean limitRows) {
         String body = limitRows ? DatabaseSqlGuard.withRowLimit(sql, MAX_ROWS) : sql;
         // 超时与只读都通过 PGOPTIONS 在会话启动时设置，不把 SET 的
@@ -471,10 +469,9 @@ public class DatabaseQueryService {
         String options = "-c statement_timeout=" + STATEMENT_TIMEOUT_MS
             + " -c default_transaction_read_only=on";
         StringBuilder sb = new StringBuilder();
-        sb.append("PGCONNECT_TIMEOUT=").append(CONNECT_TIMEOUT_SECONDS).append(' ')
+        sb.append(DatabaseClient.POSTGRES).append("PGCONNECT_TIMEOUT=").append(CONNECT_TIMEOUT_SECONDS).append(' ')
             .append("PGOPTIONS=").append(DatabaseSqlGuard.shellQuote(options)).append(' ')
-            .append("PGPASSWORD=").append(DatabaseSqlGuard.shellQuote(password)).append(' ')
-            .append("psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ").append(d.getPort())
+            .append("psql -X -q -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ").append(d.getPort())
             .append(" -U ").append(DatabaseSqlGuard.shellQuote(d.getDbUser()))
             .append(" -d ").append(DatabaseSqlGuard.shellQuote(
                 database == null || database.isBlank() ? "postgres" : database))

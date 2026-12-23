@@ -25,6 +25,7 @@ import java.util.zip.GZIPInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -101,11 +102,13 @@ class HostDatabaseServiceTest {
         verifyNoInteractions(ssh);
         when(deployGrants.canMakeChanges(9L, 7L)).thenReturn(true);
         var response = new SshExecutor.SshExecResult(0, "{\"ok\":true,\"data\":[]}", "", 1, false, null);
-        when(ssh.exec(eq(host), anyString(), anyString(), anyInt())).thenReturn(response);
+        when(ssh.execWithInput(eq(host), anyString(), anyString(), anyInt(), any(byte[].class))).thenReturn(response);
         service.registeredBackup(3L, "owner", "backup_create", "sample_db", "");
         var command = ArgumentCaptor.forClass(String.class);
-        verify(ssh).exec(eq(host), eq("ssh-pass"), command.capture(), anyInt());
-        String envelope = command.getValue().split("\n")[1];
+        var stdin = ArgumentCaptor.forClass(byte[].class);
+        verify(ssh).execWithInput(eq(host), eq("ssh-pass"), command.capture(), anyInt(), stdin.capture());
+        byte[] envelope = stdin.getValue();
+        assertFalse(command.getValue().contains(new String(envelope, java.nio.charset.StandardCharsets.US_ASCII)));
         var body = new tools.jackson.databind.ObjectMapper().readTree(Base64.getDecoder().decode(envelope));
         assertEquals("backup_create", body.path("action").asText());
         assertEquals(3317, body.path("target").path("port").asInt());
@@ -144,7 +147,7 @@ class HostDatabaseServiceTest {
         var result = new SshExecutor.SshExecResult(0, """
             {"ok":true,"data":{"connections":2,"opsPerSec":0,"memoryBytes":12480}}
             """, "", 3, false, null);
-        when(ssh.exec(eq(host), eq("ssh-pass"), anyString(), eq(12))).thenReturn(result);
+        when(ssh.execWithInput(eq(host), eq("ssh-pass"), anyString(), eq(12), any(byte[].class))).thenReturn(result);
         var sample = service.load(7L, target, "operator");
         assertEquals(2L, sample.connections());
         assertEquals(0L, sample.opsPerSec());
@@ -155,7 +158,7 @@ class HostDatabaseServiceTest {
         verifyNoInteractions(audit, catalogRepo);
 
         var command = ArgumentCaptor.forClass(String.class);
-        verify(ssh).exec(eq(host), eq("ssh-pass"), command.capture(), eq(12));
+        verify(ssh).execWithInput(eq(host), eq("ssh-pass"), command.capture(), eq(12), any(byte[].class));
         var embedded = Pattern.compile("gzip\\.decompress\\(base64\\.b64decode\\(\"([A-Za-z0-9+/=]+)\"\\)\\)").matcher(command.getValue());
         assertTrue(embedded.find());
         try (var bytes = new GZIPInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(embedded.group(1))));
@@ -208,7 +211,7 @@ class HostDatabaseServiceTest {
             {"ok":true,"data":{"connected":true,"authRequired":false,"authHint":"","version":"8.4.5",
             "remoteAccess":true,"databases":[{"name":"halo","tables":12,"users":["halo@%"],"owner":"","size":""}]}}
             """;
-        when(ssh.exec(eq(host), eq("ssh-pass"), anyString(), anyInt()))
+        when(ssh.execWithInput(eq(host), eq("ssh-pass"), anyString(), anyInt(), any(byte[].class)))
             .thenReturn(new SshExecutor.SshExecResult(0, remoteOut, "", 18, false, null));
 
         var res = service.overview(7L, target, "admin");

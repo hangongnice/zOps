@@ -1,5 +1,6 @@
 """Host-native database management helper executed over SSH with JSON payload on stdin."""
 import base64
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
 import math
@@ -186,9 +187,68 @@ def resolve_mysql_creds(target, info):
     return user or "root", pw, "host-socket"
 
 
+@contextmanager
+def client_login(target, password, program, args):
+    """Keep credentials out of client arguments and environment, including streamed restores."""
+    docker = target.get("source") == "docker"
+    prefix = ["docker", "exec", "-i", target["name"]] if docker else []
+    if password is None:
+        yield prefix + [program, *args]
+        return
+    if "\0" in password:
+        fail("数据库口令不能包含空字符")
+    pg = target["engine"] == "postgres"
+    mongo = target["engine"] == "mongodb"
+    if mongo:
+        data = json.dumps(password)
+    elif pg:
+        if "\n" in password or "\r" in password:
+            fail("PostgreSQL 口令不能包含换行")
+        data = "*:*:*:*:" + password.replace("\\", "\\\\").replace(":", "\\:") + "\n"
+    else:
+        escaped = (password.replace("\\", "\\\\").replace('"', '\\"')
+                   .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t"))
+        data = '[client]\npassword="' + escaped + '"\n'
+
+    def command(path):
+        if mongo:
+            filename = json.dumps(path)
+            read = (f"require('fs').readFileSync({filename}, 'utf8')" if Path(program).name == "mongosh"
+                    else f"cat({filename})")
+            user, expression = args[-2:]
+            auth = (f"var authResult = db.getSiblingDB('admin').auth({json.dumps(user)}, JSON.parse({read})); "
+                    "if (!authResult || authResult.ok === 0) { print('Authentication failed'); quit(1); } ")
+            return prefix + [program, *args[:-2], "--eval", auth + expression]
+        if pg:
+            return prefix + ["env", "PGPASSFILE=" + path, program, *args]
+        return prefix + [program, "--defaults-file=" + path, *args]
+
+    if not docker:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", prefix="zops-db-") as fp:
+            fp.write(data)
+            fp.flush()
+            yield command(fp.name)
+        return
+    create = ('umask 077; f=$(mktemp /tmp/zops-db.XXXXXXXXXX) || exit 1; '
+              'cat > "$f" || { rm -f -- "$f"; exit 1; }; printf %s "$f"')
+    result = run_cmd(prefix + ["sh", "-c", create], stdin_text=data, timeout=10)
+    path = result.stdout
+    if result.returncode or not re.fullmatch(r"/tmp/zops-db\.[A-Za-z0-9]{10}", path):
+        fail("无法创建容器内数据库临时凭据", 502)
+    try:
+        yield command(path)
+    finally:
+        try:
+            cleaned = run_cmd(prefix + ["rm", "-f", "--", path], timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            cleaned = False
+        if not cleaned:
+            print("数据库临时凭据清理失败，请检查容器临时目录", file=sys.stderr)
+
+
 def mysql_exec(target, info, sql, database=None, batch=True, skip_names=True, timeout=25):
     user, pw, mode = resolve_mysql_creds(target, info)
-    common_flags = ["--default-character-set=utf8mb4", "--connect-timeout=8"]
+    common_flags = ["--binary-mode", "--default-character-set=utf8mb4", "--connect-timeout=8"]
     monitor_port = target.get("monitorPort")
     if monitor_port:
         if target.get("monitorSocket"):
@@ -203,21 +263,11 @@ def mysql_exec(target, info, sql, database=None, batch=True, skip_names=True, ti
         common_flags.append("-N")
 
     if target.get("source") == "docker":
-        cname = target["name"]
         last_err = ""
         for binary in ("mysql", "mariadb"):
-            cmd = ["docker", "exec"]
-            if pw is not None:
-                cmd.extend(["-e", "MYSQL_PWD=" + pw])
-            cmd.append(cname)
-            cmd.append(binary)
-            if user:
-                cmd.extend(["-u", user])
-            cmd.extend(common_flags)
-            if database:
-                cmd.append(database)
-            cmd.extend(["-e", sql])
-            r = run_cmd(cmd, timeout=timeout)
+            args = (["-u", user] if user else []) + common_flags + ([database] if database else [])
+            with client_login(target, pw, binary, args) as cmd:
+                r = run_cmd(cmd, stdin_text=sql + "\n", timeout=timeout)
             if r.returncode == 0:
                 return True, strip_mysql_warnings(r.stdout), ""
             err_text = strip_mysql_warnings(r.stderr or r.stdout)
@@ -232,27 +282,21 @@ def mysql_exec(target, info, sql, database=None, batch=True, skip_names=True, ti
         return False, "", "目标主机未安装 mysql 客户端"
     port = target.get("port") or 3306
     if mode == "host-socket" and pw is None:
-        attempts = [
-            ([binary, *common_flags, *([database] if database else []), "-e", sql], None),
-        ]
+        attempts = [[binary, *common_flags, *([database] if database else [])]]
         if os.path.isfile("/etc/mysql/debian.cnf"):
-            attempts.append((
-                [binary, "--defaults-file=/etc/mysql/debian.cnf", *common_flags, *([database] if database else []), "-e", sql],
-                None,
-            ))
+            attempts.append([binary, "--defaults-file=/etc/mysql/debian.cnf", *common_flags, *([database] if database else [])])
         last_err = ""
-        for args, env in attempts:
-            r = run_cmd(args, env=env, timeout=timeout)
+        for args in attempts:
+            r = run_cmd(args, stdin_text=sql + "\n", timeout=timeout)
             if r.returncode == 0:
                 return True, strip_mysql_warnings(r.stdout), ""
             last_err = strip_mysql_warnings(r.stderr or r.stdout)
         return False, "", last_err
-    env = {"MYSQL_PWD": pw or ""}
-    cmd = [binary, "-h", "127.0.0.1", "-P", str(port), "-u", user, *common_flags]
+    args = ["-h", "127.0.0.1", "-P", str(port), "-u", user, *common_flags]
     if database:
-        cmd.append(database)
-    cmd.extend(["-e", sql])
-    r = run_cmd(cmd, env=env, timeout=timeout)
+        args.append(database)
+    with client_login(target, pw or "", binary, args) as cmd:
+        r = run_cmd(cmd, stdin_text=sql + "\n", timeout=timeout)
     if r.returncode == 0:
         return True, strip_mysql_warnings(r.stdout), ""
     return False, "", strip_mysql_warnings(r.stderr or r.stdout)
@@ -267,19 +311,15 @@ def pg_exec(target, info, sql, database="postgres", timeout=25):
             user = env.get("POSTGRES_USER") or "postgres"
         if pw is None:
             pw = env.get("POSTGRES_PASSWORD")
-        cmd = ["docker", "exec"]
-        if pw:
-            cmd.extend(["-e", "PGPASSWORD=" + pw])
+        args = ["-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-U", user,
+                "-d", database or "postgres", "-A", "-F", "\t", "-t"]
         if target.get("monitorPort"):
-            cmd.extend(["-e", "PGHOSTADDR=127.0.0.1"])
-        cmd.extend([
-            target["name"], "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
-            "-U", user, "-d", database or "postgres", "-A", "-F", "\t", "-t",
-        ])
-        if target.get("monitorPort"):
-            cmd.extend(["-h", "127.0.0.1", "-p", str(target["monitorPort"])])
-        cmd.extend(["-c", sql])
-        r = run_cmd(cmd, timeout=timeout)
+            args.extend(["-h", "127.0.0.1", "-p", str(target["monitorPort"])])
+        args.extend(["-c", sql])
+        with client_login(target, pw, "psql", args) as cmd:
+            if target.get("monitorPort"):
+                cmd[3:3] = ["-e", "PGHOSTADDR=127.0.0.1"]
+            r = run_cmd(cmd, timeout=timeout)
         if r.returncode == 0:
             return True, r.stdout or "", ""
         return False, "", (r.stderr or r.stdout or "").strip()
@@ -299,15 +339,16 @@ def pg_exec(target, info, sql, database="postgres", timeout=25):
         if r.returncode == 0:
             return True, r.stdout or "", ""
         return False, "", (r.stderr or r.stdout or "").strip()
-    env = {"PGPASSWORD": pw or "", "PGCONNECT_TIMEOUT": "8"}
+    env = {"PGCONNECT_TIMEOUT": "8"}
     if target.get("monitorPort"):
         env["PGHOSTADDR"] = "127.0.0.1"
-    cmd = [
-        psql, "-X", "-q", "-v", "ON_ERROR_STOP=1",
+    args = [
+        "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1",
         "-h", "127.0.0.1", "-p", str(port), "-U", user or "postgres",
         "-d", database or "postgres", "-A", "-F", "\t", "-t", "-c", sql,
     ]
-    r = run_cmd(cmd, env=env, timeout=timeout)
+    with client_login(target, pw or "", psql, args) as cmd:
+        r = run_cmd(cmd, env=env, timeout=timeout)
     if r.returncode == 0:
         return True, r.stdout or "", ""
     return False, "", (r.stderr or r.stdout or "").strip()
@@ -344,31 +385,22 @@ def redis_exec(target, info, tokens, timeout=15):
     pw = redis_password(target, info)
     user = target.get("dbUser") or ""
     if target.get("source") == "docker":
-        cmd = ["docker", "exec"]
-        if pw:
-            cmd.extend(["-e", "REDISCLI_AUTH=" + pw])
-        cmd.extend([target["name"], "redis-cli", "--raw"])
+        cmd = ["docker", "exec", "-i", target["name"], "redis-cli"]
         if target.get("monitorPort"):
             cmd.extend(["-p", str(target["monitorPort"])])
-        if user and pw:
+    else:
+        cli = shutil.which("redis-cli") or shutil.which("valkey-cli")
+        if not cli:
+            return False, "", "目标主机未安装 redis-cli"
+        cmd = [cli, "-h", "127.0.0.1", "-p", str(target.get("port") or 6379)]
+    if pw:
+        if any(ch in pw for ch in "\0\r\n"):
+            return False, "", "Redis 客户端口令不能包含空字符或换行"
+        cmd.append("--askpass")
+        if user:
             cmd.extend(["--user", user])
-        cmd.extend(tokens)
-        r = run_cmd(cmd, timeout=timeout)
-        if r.returncode == 0 and not (r.stdout or "").startswith("NOAUTH"):
-            return True, r.stdout or "", ""
-        return False, "", (r.stderr or r.stdout or "").strip()
-
-    cli = shutil.which("redis-cli") or shutil.which("valkey-cli")
-    if not cli:
-        return False, "", "目标主机未安装 redis-cli"
-    port = target.get("port") or 6379
-    env = {"REDISCLI_AUTH": pw} if pw else None
-    cmd = [cli, "-h", "127.0.0.1", "-p", str(port), "--raw"]
-    if user and pw:
-        cmd.extend(["--user", user])
-    cmd.extend(tokens)
-    r = run_cmd(cmd, env=env, timeout=timeout)
-    if r.returncode == 0 and not (r.stdout or "").startswith("NOAUTH"):
+    r = run_cmd(cmd + ["--raw", *tokens], stdin_text=pw + "\n" if pw else None, timeout=timeout)
+    if r.returncode == 0 and not (r.stdout or "").startswith(("NOAUTH", "WRONGPASS")):
         return True, r.stdout or "", ""
     return False, "", (r.stderr or r.stdout or "").strip()
 
@@ -376,42 +408,32 @@ def redis_exec(target, info, tokens, timeout=15):
 def mongo_exec(target, info, js_expr, timeout=20):
     user = target.get("dbUser") or ""
     pw = target.get("dbPassword")
-    if target.get("source") == "docker" and info:
-        env = docker_env_map(info)
-        if not user:
-            user = env.get("MONGO_INITDB_ROOT_USERNAME") or ""
+    args = ["--quiet", "--norc"]
+    if target.get("source") == "docker":
+        env = docker_env_map(info) if info else {}
+        user = user or env.get("MONGO_INITDB_ROOT_USERNAME") or ""
         if pw is None:
             pw = env.get("MONGO_INITDB_ROOT_PASSWORD")
-        last_err = ""
-        for binary in ("mongosh", "mongo"):
-            cmd = ["docker", "exec", target["name"], binary, "--quiet"]
-            if target.get("monitorPort"):
-                cmd.extend(["--host", "127.0.0.1", "--port", str(target["monitorPort"])])
-            if user and pw:
-                cmd.extend(["-u", user, "-p", pw, "--authenticationDatabase", "admin"])
-            cmd.extend(["--eval", js_expr])
+        programs = ["mongosh", "mongo"]
+        if target.get("monitorPort"):
+            args.extend(["--host", "127.0.0.1", "--port", str(target["monitorPort"])])
+    else:
+        binary = shutil.which("mongosh") or shutil.which("mongo")
+        if not binary:
+            return False, "", "目标主机未安装 mongosh 客户端"
+        programs = [binary]
+        args.extend(["--host", "127.0.0.1", "--port", str(target.get("port") or 27017)])
+    password = pw if user and pw else None
+    args.extend([user if password else "--eval", js_expr])
+    for program in programs:
+        with client_login(target, password, program, args) as cmd:
             r = run_cmd(cmd, timeout=timeout)
-            if r.returncode == 0:
-                return True, r.stdout or "", ""
-            err = (r.stderr or r.stdout or "").strip()
-            if "executable file not found" in err.lower() or "not found" in err.lower():
-                last_err = err
-                continue
+        if r.returncode == 0:
+            return True, r.stdout or "", ""
+        err = (r.stderr or r.stdout or "").strip()
+        if program == programs[-1] or "not found" not in err.lower():
             return False, "", err
-        return False, "", last_err or "容器内未找到 mongosh 客户端"
-
-    binary = shutil.which("mongosh") or shutil.which("mongo")
-    if not binary:
-        return False, "", "目标主机未安装 mongosh 客户端"
-    port = target.get("port") or 27017
-    cmd = [binary, "--quiet", "--host", "127.0.0.1", "--port", str(port)]
-    if user and pw:
-        cmd.extend(["-u", user, "-p", pw, "--authenticationDatabase", "admin"])
-    cmd.extend(["--eval", js_expr])
-    r = run_cmd(cmd, timeout=timeout)
-    if r.returncode == 0:
-        return True, r.stdout or "", ""
-    return False, "", (r.stderr or r.stdout or "").strip()
+    return False, "", "容器内未找到 mongosh 客户端"
 
 
 def sql_literal(val):
@@ -1503,15 +1525,10 @@ def do_backup_create(target, info, payload):
         fail("库名不合法")
     engine = target["engine"]
     docker = target.get("source") == "docker"
-    env = os.environ.copy()
-    prefix = []
     connection = []
     if engine == "mysql":
         user, pw, _ = resolve_mysql_creds(target, info)
-        if pw is not None:
-            env["MYSQL_PWD"] = pw
         if docker:
-            prefix = ["docker", "exec"] + (["-e", "MYSQL_PWD"] if pw is not None else []) + [target["name"]]
             programs = ["mysqldump", "mariadb-dump"]
         else:
             binary = shutil.which("mysqldump") or shutil.which("mariadb-dump")
@@ -1525,9 +1542,6 @@ def do_backup_create(target, info, payload):
         pw = target.get("dbPassword")
         if pw is None:
             pw = docker_env_map(info).get("POSTGRES_PASSWORD")
-        if pw:
-            env["PGPASSWORD"] = pw
-        prefix = ["docker", "exec"] + (["-e", "PGPASSWORD"] if pw else []) + [target["name"]]
         programs = ["pg_dump"]
         options = ["-U", user, dbn]
     else:
@@ -1553,8 +1567,8 @@ def do_backup_create(target, info, payload):
                 header = f"-- zOps backup v1 {engine} {dbn}\n".encode("ascii")
                 fp.write(header)
                 fp.flush()
-                cmd = prefix + [program] + options
-                r = subprocess.run(cmd, env=env, stdout=fp, stderr=subprocess.PIPE, timeout=300)
+                with client_login(target, pw, program, options) as cmd:
+                    r = subprocess.run(cmd, stdout=fp, stderr=subprocess.PIPE, timeout=300)
                 if r.returncode == 0:
                     if fp.tell() <= len(header):
                         fail("备份工具未输出数据", 502)
@@ -1625,10 +1639,7 @@ def do_backup_restore(target, info, payload):
         fail("目前仅支持导入 MySQL SQL 备份")
     user, pw, _ = resolve_mysql_creds(target, info)
     if target.get("source") == "docker":
-        cmd = ["docker", "exec", "-i"]
-        if pw is not None:
-            cmd.extend(["-e", "MYSQL_PWD=" + pw])
-        cmd.append(target["name"])
+        cmd = ["docker", "exec", "-i", target["name"]]
         for binary in ("mysql", "mariadb"):
             # 先确定客户端再读备份，导入失败后不能用另一客户端重放 SQL。
             r = subprocess.run([*cmd, binary, "--version"], stdin=subprocess.DEVNULL,
@@ -1636,8 +1647,8 @@ def do_backup_restore(target, info, payload):
             if r.returncode == 0:
                 with open(fpath, "rb") as fp:
                     validate_restore_file(fp, dbn)
-                    r = subprocess.run([*cmd, binary, "-u", user or "root", dbn], stdin=fp,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+                    with client_login(target, pw, binary, ["-u", user or "root", dbn]) as restore:
+                        r = subprocess.run(restore, stdin=fp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
                 break
         if r.returncode != 0:
             fail((r.stderr or r.stdout or b"").decode("utf-8", errors="replace").strip() or "导入失败", 502)
@@ -1645,13 +1656,10 @@ def do_backup_restore(target, info, payload):
         mysql_bin = shutil.which("mysql") or shutil.which("mariadb")
         if not mysql_bin:
             fail("主机未安装 mysql 客户端", 502)
-        env = os.environ.copy()
-        if pw is not None:
-            env["MYSQL_PWD"] = pw
-        cmd = [mysql_bin, "-h", "127.0.0.1", "-P", str(target.get("port") or 3306), "-u", user or "root", dbn]
-        with open(fpath, "rb") as fp:
+        args = ["-h", "127.0.0.1", "-P", str(target.get("port") or 3306), "-u", user or "root", dbn]
+        with open(fpath, "rb") as fp, client_login(target, pw, mysql_bin, args) as cmd:
             validate_restore_file(fp, dbn)
-            r = subprocess.run(cmd, stdin=fp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=300)
+            r = subprocess.run(cmd, stdin=fp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
         if r.returncode != 0:
             fail((r.stderr or r.stdout or b"").decode("utf-8", errors="replace").strip() or "导入失败", 502)
     return do_backups_list({"database": payload.get("filterDatabase") or ""}, target["engine"])

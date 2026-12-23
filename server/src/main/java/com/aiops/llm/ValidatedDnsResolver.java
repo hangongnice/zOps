@@ -15,7 +15,7 @@ final class ValidatedDnsResolver implements DnsResolver {
     public InetAddress[] resolve(String host) throws UnknownHostException {
         InetAddress[] addresses = InetAddress.getAllByName(host);
         try {
-            return HostAddressGuard.validateLlmAddresses(addresses, allowInsecure);
+            return HostAddressGuard.validateLlmAddresses(host, addresses, allowInsecure);
         } catch (BizException e) {
             UnknownHostException denied = new UnknownHostException(e.getMessage());
             denied.initCause(e);
