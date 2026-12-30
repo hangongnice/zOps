@@ -17,7 +17,7 @@ defineEmits<{refresh:[], open:[], go:[key:string]}>()
     <div class="rz-art" aria-hidden="true"/>
     <header>
       <h1 id="summary-title">运维总览</h1>
-      <span :class="['sample-age',{fresh:current && !error,failed:error}]">
+      <span :class="['sample-age',{fresh:current && !error,failed:error || (stamp && !current)}]">
         <i aria-hidden="true"/>{{ error?'重新连接中':stamp?(current?'最近采集 ':'等待更新 · ')+stamp:cards[0]?.n==null?'正在加载':cards[0].n?'等待采集':'暂无主机' }}
       </span>
       <button type="button" class="rz-ib" title="刷新数据" aria-label="刷新数据" :disabled="busy" @click="$emit('refresh')"><RIcon name="refresh-cw" :size="15"/></button>
@@ -50,7 +50,7 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .sample-age i{width:7px;height:7px;border-radius:100%;background:currentColor;position:relative}
 .sample-age.fresh i{background:var(--rz-teal);color:var(--rz-teal)}
 .sample-age.fresh i::after{position:absolute;content:'';inset:-3px;border:1px solid currentColor;border-radius:100%;opacity:.25}
-.sample-age.failed{color:var(--rz-orange)}
+.sample-age.failed{color:var(--warn-text);font-weight:550}
 .summit-banner .rz-ib{width:36px;height:36px;display:grid;place-items:center;border-radius:7px;color:var(--text-muted);margin-inline-start:-7px}
 .summit-banner .rz-ib:hover{background:var(--accent-soft);color:var(--accent)}
 .summit-banner .open-detail{display:flex;align-items:center;gap:7px;margin-left:5px;border-radius:10px;height:36px;padding:0 12px;font-size:13px;line-height:1;font-weight:560;color:var(--accent);background:color-mix(in srgb,var(--bg-card) 95%,transparent);backdrop-filter:blur(12px);border:1px solid var(--accent-border);box-shadow:0 2px 8px #16346e0d}
@@ -95,16 +95,16 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
  .headline-values .stat-caption{font-size:12px}
  .headline-values b{font-size:22px}
 }
-@container summary (max-width:310px){
- .headline-values{grid-template-columns:1fr 1fr 1.18fr 1fr}
+@container summary (max-width:360px){
+ .headline-values{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}
  .headline-values button{padding-left:4px}
  .exceptions button{padding-inline:5px}
  .headline-values button+button::before{display:none}
 }
 @media(max-width:760px){.summit-banner{padding:12px 13px 14px}}
-@media(min-width:961px) and (max-height:820px){
- .summit-banner{padding:16px 24px}
- .headline-values{margin-top:12px}
+@media(min-width:961px) and (max-height:960px){
+ .summit-banner{padding:12px 22px 14px}
+ .headline-values{margin-top:10px}
 }
 @media(pointer:coarse){.summit-banner .rz-ib{width:44px;height:44px}}
 </style>

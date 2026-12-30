@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import '@/styles/pages/dashboard.css'
-import {computed,ref,nextTick,onMounted,onBeforeUnmount,onActivated,onDeactivated,defineAsyncComponent} from 'vue'
+import {computed,ref,watch,nextTick,onMounted,onBeforeUnmount,onActivated,onDeactivated,defineAsyncComponent} from 'vue'
+import {useAuthStore,onAuthRevoked} from '@/stores/auth'
+import {useActiveTeam} from '@/composables/useActiveTeam'
 import {useRouter} from 'vue-router'
 import {useLiveFleet} from './useLiveFleet'
 import {priorityOf,priorityText} from '@/utils/alertPriority'
@@ -22,13 +24,44 @@ const {summary,stamp,current,trend,history,error:liveError,sync}=useLiveFleet(ad
 const warnings=computed(()=>liveError.value ? ['实时采集：'+liveError.value+'，正在重试', ...errors.value] : errors.value)
 function refreshAll(){void sync();void reload()}
 let seq=0,timer:number|undefined,active=false
-const selectedId=ref(0)
+const auth=useAuthStore()
+const {activeTeamId}=useActiveTeam()
+const alertHeading=ref<HTMLElement>()
+let trigger:HTMLElement|null=null
+let scopeVersion=0
 const recents = ref<HTMLElement>()
 const pendingOnly = ref(false)
+const today=ref<number>()
+const snapshotNotice=computed(()=>{
+ if(!selected.value)return ''
+ if(!alerts.value)return '刷新失败，以下为上次读取的告警。请稍后重试。'
+ return alerts.value.includes(selected.value)?'':'此告警未列入本次总览前三条。以下为上次读取的内容，请到告警中心核实当前状态。'
+})
+function denied(error:unknown){
+ const code=(error as {code?:number}|null)?.code
+ return code===401||code===403
+}
+function cancelPending(){
+ scopeVersion++
+ seq++
+ trigger=null
+ selected.value=undefined
+ loading.value=false
+ saving.value=false
+ ackError.value=''
+}
+function resetScope(){
+ cancelPending()
+ alerts.value=undefined
+ sessions.value=undefined
+ runs.value=undefined
+ today.value=undefined
+ errors.value=[]
+ pendingOnly.value=false
+}
 const pending = computed(() => alerts.value?.filter(a => a.status === 'open') ?? [])
 const displayedAlerts = computed(() => pendingOnly.value ? pending.value : alerts.value)
 const alertState = {open:'待确认',ack:'已确认',resolved:'已恢复'}
-const today=ref<number>()
 const cards=computed(()=>[
  {name:'主机总数',n:summary.value?.total,key:'hosts',tone:'blue'},
  {name:'在线主机',n:summary.value?.online,key:'online',tone:'online'},
@@ -55,37 +88,77 @@ function card(k:string){
  else void router.push({name:k})
 }
 async function reload(){
- if(!active||advanced.value||document.hidden)return
+ if(!active||advanced.value||document.hidden||!auth.loggedIn)return
  const version=++seq
  loading.value=true
  const failures:string[]=[]
- async function read<T>(label:string,task:Promise<T>,write:(val:T|undefined)=>void){
+ async function read<T>(label:string,task:Promise<T>,write:(val:T|undefined,error?:unknown)=>void){
    try{const v=await task;if(version===seq)write(v)}
-   catch(e){if(version===seq){write(undefined);failures.push(label+'：'+toErrorText(e,'暂时无法读取'))}}
+   catch(e){if(version===seq){write(undefined,e);failures.push(label+'：'+toErrorText(e,'暂时无法读取'))}}
  }
  await Promise.all([
-  read('告警',unwrapResult(overviewAlerts()),v=>alerts.value=v),
+  read('告警',unwrapResult(overviewAlerts()),(rows,error)=>{
+   alerts.value=rows
+   if(denied(error))selected.value=undefined
+   // 总览只返回前三条，未命中时保留只读快照。
+   else if(selected.value)selected.value=rows?.find(a=>a.id===selected.value?.id)??selected.value
+  }),
   read('今日排查',unwrapResult(todayDiagnoses()),v=>today.value=v),
   read('排查记录',unwrapResult(listSessions()),v=>sessions.value=v),
   read('巡检记录',unwrapResult(listLatestRuns()),v=>runs.value=v)
  ])
  if(version!==seq)return
  loading.value=false;errors.value=failures;refresh.value++
- if(selected.value&&!saving.value)selected.value=alerts.value?.find(a=>a.id===selectedId.value)
 }
 function start(){if(active)return;active=true;void reload();timer=window.setInterval(()=>{if(!loading.value)void reload()},30000);document.addEventListener('visibilitychange',reload)}
-function stop(){active=false;seq++;window.clearInterval(timer);document.removeEventListener('visibilitychange',reload)}
+function stop(){
+ active=false
+ cancelPending()
+ window.clearInterval(timer)
+ document.removeEventListener('visibilitychange',reload)
+}
 onMounted(start);onActivated(start);onDeactivated(stop);onBeforeUnmount(stop)
-function show(a:AlertItem){selected.value=a;selectedId.value=a.id;ackError.value=''}
+onAuthRevoked(resetScope)
+watch([activeTeamId,()=>auth.username,()=>auth.admin,()=>auth.loggedIn],()=>{
+ resetScope()
+ if(active&&auth.loggedIn)refreshAll()
+},{flush:'sync'})
+function show(a:AlertItem,event:MouseEvent){
+ trigger=event.currentTarget as HTMLElement
+ selected.value=a
+ ackError.value=''
+}
+function restoreFocus(){
+ if(!active||selected.value||!trigger)return
+ const target=trigger.isConnected?trigger:alertHeading.value
+ target?.focus()
+ trigger=null
+}
 async function ack(){
  const a=selected.value
- if(!a||!a.canOperate||saving.value||a.status!=='open')return
+ if(!a||snapshotNotice.value||!a.canOperate||saving.value||a.status!=='open')return
+ const scope=scopeVersion
  saving.value=true
- try{await unwrapResult(ackAlert(a.id));if(selected.value?.id===a.id)selected.value=undefined;window.dispatchEvent(new Event('notices-updated'));void sync();await reload()}
- catch(e){ackError.value=toErrorText(e,'确认告警失败')}
- finally{saving.value=false}
+ try{
+  await unwrapResult(ackAlert(a.id))
+  if(scope!==scopeVersion)return
+  if(selected.value?.id===a.id)selected.value=undefined
+  window.dispatchEvent(new Event('notices-updated'))
+  void sync()
+  await reload()
+ }catch(e){
+  if(scope!==scopeVersion)return
+  if(denied(e)){
+   seq++
+   loading.value=false
+   alerts.value=undefined
+   selected.value=undefined
+   errors.value=[toErrorText(e,'无权确认告警')]
+  }else if(selected.value?.id===a.id)ackError.value=toErrorText(e,'确认告警失败')
+ }finally{if(scope===scopeVersion)saving.value=false}
 }
 function ask(a:AlertItem){
+ if(snapshotNotice.value||!a.canOperate||a!==selected.value||saving.value)return
  selected.value=undefined
  void router.push(resourceChat({hostId:a.hostId},'请只读排查「'+(a.ruleName||metrics[a.metric])+'」告警，触发值 '+value(a,a.value)+'，最后触发于 '+time(a.lastAt)+'。请说明依据与下一步建议。'))
 }
@@ -101,7 +174,7 @@ function ask(a:AlertItem){
     <Trend :total="summary?.total" :refresh="refresh" :live="trend" :current="current" :pending="!summary && !liveError" :interrupted="!!liveError"/>
     <section class="rz-card rz-alerts" aria-label="告警概况">
       <header>
-        <h2>告警概况 <small v-if="summary?.openAlerts">{{summary.openAlerts}}</small></h2>
+        <h2 ref="alertHeading" tabindex="-1">告警概况 <small v-if="summary?.openAlerts" title="全部未恢复告警">{{summary.openAlerts}}</small></h2>
         <button v-if="alerts?.length" type="button" class="pending-filter" :aria-pressed="pendingOnly"
           title="仅查看总览中待确认的告警" @click="pendingOnly=!pendingOnly">
           <RIcon :name="pendingOnly?'check':'list-filter'" :size="14"/>待确认 {{pending.length}}
@@ -109,7 +182,7 @@ function ask(a:AlertItem){
         <RouterLink class="rz-link" to="/alerts">告警中心 <RIcon name="arrow-up-right" :size="14"/></RouterLink>
       </header>
       <div v-if="displayedAlerts?.length" class="alert-list">
-        <button v-for="a in displayedAlerts" :key="a.id" class="rz-issue" :class="[a.level,priorityOf(a)]" @click="show(a)">
+        <button v-for="a in displayedAlerts" :key="a.id" class="rz-issue" :class="[a.level,priorityOf(a)]" @click="show(a,$event)">
           <i class="priority">{{priorityText(a)}}</i>
           <span class="issue-text">
             <b :title="a.ruleName||metrics[a.metric]">{{a.ruleName||metrics[a.metric]}}</b>
@@ -126,7 +199,7 @@ function ask(a:AlertItem){
         总览中暂无待确认告警
         <button class="rz-link" @click="pendingOnly=false">显示全部</button>
       </div>
-      <template v-else-if="alerts && !alerts.length && !summary?.openAlerts">
+      <template v-else-if="alerts && !alerts.length && summary?.openAlerts===0">
         <div class="alert-quiet"><RIcon name="circle-check" :size="17"/>暂无活跃告警</div>
         <FleetLeaders v-if="summary" :hosts="summary.hosts"/>
         <div v-else class="rz-empty">{{liveError?'监控数据暂不可用':'正在读取主机状态'}}</div>
@@ -150,9 +223,12 @@ function ask(a:AlertItem){
     <div v-else-if="!summary" class="rz-empty">{{liveError?'暂时无法加载主机列表':'正在读取主机…'}}</div>
   </component>
   </div>
-  <el-drawer :model-value="!!selected" title="告警详情" size="min(470px,100vw)" @close="selected=undefined" append-to-body>
+  <el-drawer :model-value="!!selected" title="告警详情" size="min(470px,100vw)" @close="selected=undefined" @closed="restoreFocus" append-to-body>
    <article v-if="selected" class="rz-drawer alert-detail">
-    <div class="alert-flags"><span :class="[selected.level,priorityOf(selected)]">{{priorityText(selected)}}</span>{{alertState[selected.status]}}</div>
+    <div v-if="snapshotNotice" class="snapshot-notice" role="status">
+      {{snapshotNotice}} <button type="button" class="rz-link" :disabled="loading" @click="reload">重新读取</button>
+    </div>
+    <div class="alert-flags"><span :class="[selected.level,priorityOf(selected)]">{{priorityText(selected)}}</span>{{snapshotNotice?'上次状态 · ':''}}{{alertState[selected.status]}}</div>
     <h2>{{selected.ruleName||metrics[selected.metric]}}</h2>
     <RouterLink class="rz-link host-target" :to="{name:'host-detail',params:{id:selected.hostId}}"><RIcon name="server" :size="16"/>{{selected.hostName||'主机 #'+selected.hostId}}<RIcon name="arrow-up-right" :size="15"/></RouterLink>
     <div class="rz-compare"><span>触发值<b>{{value(selected,selected.value)}}</b></span><span>规则阈值<b>{{value(selected,selected.threshold)}}</b></span></div>
@@ -163,8 +239,8 @@ function ask(a:AlertItem){
       <template v-if="selected.ackBy"><dt>确认人</dt><dd>{{selected.ackBy}}</dd></template>
     </dl>
     <p v-if="selected.note">{{selected.note}}</p>
-    <div class="rz-actions"><button v-if="selected.canOperate" class="rz-btn primary" @click="ask(selected)">AI 排查</button>
-    <button class="rz-btn" v-if="selected.canOperate&&selected.status==='open'" :disabled="saving" @click="ack">确认告警</button><RouterLink class="rz-btn" to="/alerts">告警中心</RouterLink></div>
+    <div class="rz-actions"><button v-if="selected.canOperate&&!snapshotNotice" class="rz-btn primary" :disabled="saving" @click="ask(selected)">AI 排查</button>
+    <button class="rz-btn" v-if="selected.canOperate&&!snapshotNotice&&selected.status==='open'" :disabled="saving" @click="ack">确认告警</button><RouterLink class="rz-btn" to="/alerts">告警中心</RouterLink></div>
     <p v-if="ackError" role="alert">{{ackError}}</p>
    </article>
   </el-drawer>
@@ -233,10 +309,8 @@ function ask(a:AlertItem){
 .overview-screen .rz-mid :deep(.rz-leg button[aria-pressed=false] strong) {color:var(--text-muted)}
 .overview-screen .rz-mid :deep(.rz-trend .rz-plot) {margin-block:7px 37px}
 .overview-screen .rz-mid :deep(.rz-plot:focus-visible) {outline:2px solid var(--accent);outline-offset:4px}
-.overview-screen .summit-home :deep(.rz-fleet>header),.overview-screen .rz-tabs {min-height:52px}
-.overview-screen .rz-tabs button {min-height:44px;height:52px}
-.overview-screen .summit-home :deep(.rz-fleet.short .rz-hrow.record) {min-height:58px}
-.overview-screen .summit-home :deep(.rz-fleet.short .rz-hrow.heading) {min-height:38px}
+.overview-screen .rz-recents>.rz-tabs {min-height:48px}
+.overview-screen .rz-tabs button {min-height:44px;height:48px}
 .overview-screen .rz-rec {min-height:56px;height:auto;padding-block:9px;min-width:0;gap:10px}
 .rz-rec>span {font-size:14px;line-height:1.55;overflow-wrap:anywhere;min-width:0;flex:1}
 .rz-rec .rz-i {color:var(--accent)}
@@ -246,6 +320,9 @@ function ask(a:AlertItem){
 .run-status.FAILED,.run-status.ABNORMAL {background:var(--danger-soft);color:var(--danger)}
 .rz-warning {overflow-wrap:anywhere}
 .alert-detail {min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--text)}
+.snapshot-notice {margin-bottom:16px;padding:12px 14px;border-inline-start:3px solid var(--rz-orange);background:var(--bg-subtle);color:var(--warn-text);line-height:1.6}
+.snapshot-notice button {min-height:32px}
+.rz-alerts h2:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 .alert-flags {display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-muted);margin-bottom:12px}
 .alert-detail h2 {font-size:21px;line-height:1.4}
 .alert-detail .host-target {white-space:normal;gap:6px;margin-top:6px}
@@ -278,6 +355,10 @@ function ask(a:AlertItem){
 @container trend (max-width:317px) {
   .overview-screen .rz-mid :deep(.rz-trend .rz-leg button) {display:grid;grid-template-columns:auto auto;gap:0 4px;line-height:1.45}
   .overview-screen .rz-mid :deep(.rz-trend .rz-leg button strong) {grid-column:1/-1}
+}
+@media (min-width:1200px) and (min-height:821px) and (max-height:960px) {
+  .rz-scroll.overview-screen {padding-block:12px}
+  .overview-screen .summit-home {--rz-gap:12px;--rz-chart:clamp(248px,29vh,278px)}
 }
 @container overview (max-width:925px) {
   .overview-screen .summit-home .rz-mid {grid-template-columns:minmax(0,1fr)}

@@ -9,7 +9,7 @@ const props = defineProps<{
   status: string
   admin: boolean
   diagnosing: boolean
-  updating: boolean
+  updating?: 'ack' | 'resolve'
 }>()
 defineEmits<{ diagnose: [alert: AlertItem]; update: [alert: AlertItem, action: 'ack' | 'resolve'] }>()
 const diagnosisText: Record<AlertDiagnosis['status'], string> = {
@@ -59,12 +59,17 @@ const events = computed(() => {
       <div v-if="difference" class="difference">{{ difference }}</div>
     </section>
     <div v-if="alert.canOperate" class="case-actions">
-      <button v-if="alert.status === 'open'" class="sk-btn sk-btn-primary" :disabled="updating" @click="$emit('update', alert, 'ack')">确认</button>
+      <button v-if="alert.status === 'open'" class="sk-btn sk-btn-primary" :disabled="!!updating" @click="$emit('update', alert, 'ack')">
+        {{ updating === 'ack' ? '确认中…' : '确认' }}
+      </button>
       <button v-if="!admin && (!alert.diagnosis || ['FAILED', 'INCONCLUSIVE'].includes(alert.diagnosis.status))"
         class="sk-btn sk-btn-ai" :disabled="diagnosing" @click="$emit('diagnose', alert)">
         {{ diagnosing ? '正在发起…' : alert.diagnosis ? '重试' : 'AI 诊断' }}
       </button>
-      <button v-if="alert.status !== 'resolved'" class="sk-btn sk-btn-ghost" :disabled="updating" @click="$emit('update', alert, 'resolve')">标记恢复</button>
+      <button v-if="alert.status !== 'resolved'" class="sk-btn sk-btn-ghost resolve-action" aria-haspopup="dialog"
+        :disabled="!!updating" @click="$emit('update', alert, 'resolve')">
+        {{ updating === 'resolve' ? '处理中…' : '标记恢复' }}
+      </button>
     </div>
     <slot/>
     <section v-if="!admin && alert.canOperate && alert.diagnosis" class="diagnosis" aria-live="polite">
@@ -114,6 +119,8 @@ h3 span { color: var(--text-muted); font-size: 12px; font-weight: 400; }
 .scale em { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--text); transform: translateX(-1px); }
 .case-actions:not(:has(button)) { display:none; }
 .case-actions button { min-width:76px; }
+.case-actions .resolve-action {margin-inline-start:auto;color:var(--text-muted)}
+.case-actions button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .case-actions .sk-btn-ai {color:var(--accent)}
 .diagnosis, .history { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 16px; }
 .diagnosis p, .case-note { white-space: pre-wrap; }
@@ -129,6 +136,7 @@ time { color: var(--text-muted); font: 12px/1.7 var(--font-mono); }
   .reading strong {font-size:26px}
   .reading small,.reading b {font-size:18px}
   .case-actions .sk-btn {min-height:42px;flex:1;padding-inline:6px;white-space:nowrap}
+  .case-actions {gap:8px}
   .history li {margin-left:4px}
 }
 </style>

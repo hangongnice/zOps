@@ -78,6 +78,28 @@ it('停止事件在历史中保留，并区分停止前未完成和停止后新�
   expect(restored.find(m => m.kind === 'tool' && m.callId === 'new')).toMatchObject({ done: false })
   expect(restored.filter(m => m.kind === 'sys')).toEqual([{ kind: 'sys', text: '已停止' }])
 })
+it('明确未执行的回执已结案，不抢下一轮同号命令的结果', () => {
+  const call = {callId:'repeat',toolName:'exec_command'}
+  const tools = restoreSessionHistory([], [
+    {id:1,type:'ToolCall',data:call},
+    {id:2,type:'ToolResult',data:{...call,ok:false,errorMessage:'任务已停止，此工具未执行。'}},
+    {id:3,type:'ToolCall',data:call},
+    {id:4,type:'ToolResult',data:{...call,ok:true,exitCode:0,stdout:'new',auditUnconfirmed:true}},
+    {id:4,type:'ToolResult',data:{...call,ok:true,exitCode:0,stdout:'new',auditUnconfirmed:true}},
+  ]).filter(m=>m.kind==='tool')
+  expect(tools).toMatchObject([{cancelled:true,ok:false,exitCode:null,auditUnconfirmed:false},
+    {done:true,ok:true,exitCode:0,stdout:'new',auditUnconfirmed:true}])
+})
+
+it('中止时还没有回执的工具仍可以接收唯一的迟到结果', () => {
+  const tools = restoreSessionHistory([], [
+    {id:1,type:'ToolCall',data:{callId:'late'}},
+    {id:2,type:'Cancelled',data:{}},
+    {id:3,type:'ToolResult',data:{callId:'late',ok:true,exitCode:0}},
+  ]).filter(m=>m.kind==='tool')
+  expect(tools).toMatchObject([{done:true,ok:true,cancelled:false,unconfirmed:false}])
+})
+
 it('历史结论跟随对应交互正文，已回复的方案不再出现在末尾让用户重选', () => {
   const card = '```genui\n' + JSON.stringify({ type: 'choice', options: [
     { label: '观察', desc: '记录增量' }, { label: '核对内核', desc: '检查已知问题' },
@@ -90,4 +112,82 @@ it('历史结论跟随对应交互正文，已回复的方案不再出现在末�
   expect(index).toBeLessThan(restored.findIndex(m => m.kind === 'me' && m.text === '核对内核'))
   expect(restored[index]).toMatchObject({ reportId: 20, report: { selectedOption: '核对内核', optionDescriptions: { 观察: '记录增量' } } })
   expect(restored.filter(m => m.kind === 'ai').some(m => m.text.includes('```genui'))).toBe(false)
+})
+
+it('失败只结束当时未确认的调用，迟到的真实回执可纠正状态', () => {
+  const events: StoredEvent[] = [
+    { id: 1, type: 'ToolCall', data: { callId: 'a' } },
+    { id: 2, type: 'Failed', data: {} },
+    { id: 3, type: 'ToolCall', data: { callId: 'b' } },
+  ]
+  const tools = () => restoreSessionHistory([], events).filter(m => m.kind === 'tool')
+  expect(tools()[0]).toMatchObject({ done: true, unconfirmed: true })
+  expect(tools()[1]).toMatchObject({ done: false })
+  events.push({ id: 4, type: 'ToolResult', data: { callId: 'a', ok: true, exitCode: 0, auditUnconfirmed: true } })
+  expect(tools()[0]).toMatchObject({ done: true, ok: true, unconfirmed: false, auditUnconfirmed: true })
+})
+
+it('相同 ID 的两轮调用按各自的消息和事件恢复，不把旧成功带给新命令', () => {
+  const declaration = (command: string) => ({ role: 'assistant', toolCallsJson: JSON.stringify([
+    { id: 'x', function: { name: 'exec_command', arguments: { command } } },
+  ]) })
+  const messages = [declaration('first'), { role: 'tool', toolCallId: 'x', content: '退出码：0' },
+    { role: 'user', content: '下一轮' }, declaration('second')]
+  const call = { callId: 'x', command: 'first', toolName: 'exec_command', pending: true }
+  const events: StoredEvent[] = [
+    { id: 1, type: 'ToolCall', data: call },
+    { id: 2, type: 'ToolCall', data: { ...call, pending: false, readOnly: true } },
+    { id: 3, type: 'ToolResult', data: { callId: 'x', exitCode: 0, ok: true, stdout: 'old' } },
+    { id: 4, type: 'ToolCall', data: { ...call, command: 'second' } },
+    { id: 5, type: 'Failed', data: {} },
+  ]
+  const cards = (rows: typeof messages, log: StoredEvent[]) =>
+    restoreSessionHistory(rows, log).filter(m => m.kind === 'tool')
+  expect(cards(messages, [])).toMatchObject([{ exitCode: 0 }, { done: false }])
+  for (const rows of [[], messages]) {
+    expect(cards(rows, events)).toMatchObject([{ command: 'first', ok: true, stdout: 'old' },
+      { command: 'second', unconfirmed: true, stdout: '' }])
+    const late = { id: 6, type: 'ToolResult', data: { callId: 'x', exitCode: 1, ok: false } }
+    expect(cards(rows, [...events, late])).toMatchObject([{ exitCode: 0 }, { exitCode: 1, unconfirmed: false }])
+  }
+})
+
+it('两个同名同 ID 调用均无回执时不猜测迟到成功归属', () => {
+  const call = { callId: 'x', toolName: 'exec_command', command: 'check' }
+  const events = [
+    { id: 1, type: 'ToolCall', data: call }, { id: 2, type: 'Failed', data: {} },
+    { id: 3, type: 'ToolCall', data: call },
+    { id: 4, type: 'ToolResult', data: { callId: 'x', ok: true, exitCode: 0 } },
+  ]
+  expect(restoreSessionHistory([], events).filter(m => m.kind === 'tool'))
+    .toMatchObject([{ unconfirmed: true }, { unconfirmed: true }])
+})
+
+it('只剩消息记录时，两次同 ID 的未完成调用也不能认领无轮次的成功回执', () => {
+  const call = { role: 'assistant', toolCallsJson: JSON.stringify([{ id: 'x', function: { name: 'exec_command' } }]) }
+  const messages = [call, { role: 'user', content: '再次检查' }, { ...call },
+    { role: 'tool', toolCallId: 'x', content: '退出码：0' }]
+  expect(restoreSessionHistory(messages).filter(m => m.kind === 'tool'))
+    .toMatchObject([{ unconfirmed: true, ok: false }, { unconfirmed: true, ok: false }])
+})
+
+it('重复事件按事件编号去重，同一命令在第二轮重新执行仍产生独立回执', () => {
+  const call = { callId: 'x', command: 'check', toolName: 'exec_command' }
+  const first = { id: 1, type: 'ToolCall', data: call }
+  const success = { id: 2, type: 'ToolResult', data: { callId: 'x', ok: true, exitCode: 0 } }
+  const events = [first, success, { ...first, id: 3 }, first, success,
+    { id: 4, type: 'ToolResult', data: { callId: 'x', ok: false, exitCode: 1 } }]
+  expect(restoreSessionHistory([], events).filter(m => m.kind === 'tool'))
+    .toMatchObject([{ ok: true, exitCode: 0 }, { ok: false, exitCode: 1 }])
+})
+
+it('历史中没有开始事件的跳过结果不能认领先前失败的同号调用', () => {
+  const data = { callId: 'x', toolName: 'exec_command' }
+  const events = [
+    { id: 1, type: 'ToolCall', data: { ...data, command: 'check' } },
+    { id: 2, type: 'Failed', data: {} },
+    { id: 3, type: 'ToolResult', data: { ...data, withoutCall: true, ok: false, errorMessage: '已跳过' } },
+  ]
+  expect(restoreSessionHistory([], events).filter(m => m.kind === 'tool'))
+    .toMatchObject([{ command: 'check', unconfirmed: true, exitCode: null }])
 })

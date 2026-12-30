@@ -91,9 +91,11 @@ async function selectAlert(id: number) {
   selectedId.value = id
   readingCase.value = true
   await nextTick()
-  caseRegion.value?.focus({ preventScroll: true })
   const detail = caseRegion.value
-  if (detail && (detail.getBoundingClientRect().top < (workspace.value?.getBoundingClientRect().top ?? 0) || detail.getBoundingClientRect().top >= window.innerHeight * 0.7)) {
+  if (!detail) return
+  detail.focus({ preventScroll: true })
+  const top = detail.getBoundingClientRect().top
+  if (queueRegion.value?.offsetHeight === 0 || top < (workspace.value?.getBoundingClientRect().top ?? 0) || top >= window.innerHeight * 0.7) {
     detail.scrollIntoView?.({ block: 'start' })
   }
 }
@@ -101,17 +103,34 @@ async function returnToQueue() {
   const mobile = queueRegion.value?.offsetHeight === 0
   readingCase.value = false
   await nextTick()
-  if (!queueRegion.value) return
+  if (!queueRegion.value) {
+    workspace.value?.querySelector<HTMLSelectElement>('.queue-filters select')?.focus()
+    return
+  }
   if (mobile && workspace.value) workspace.value.scrollTop = previousScroll
   queueRegion.value.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
 }
 watch(tab, () => { readingCase.value = false })
-watch(alerts, rows => {
-  if (!rows.some(row => row.id === selectedId.value)) readingCase.value = false
+watch(alerts, (rows, previous) => {
+  if (!readingCase.value) return
+  if (selectedId.value === null) {
+    readingCase.value = false
+    return
+  }
+  if (rows.some(row => row.id === selectedId.value)) return
+  const index = previous.findIndex(row => row.id === selectedId.value)
+  selectedId.value = rows[Math.min(index, rows.length - 1)]?.id ?? null
+  void returnToQueue()
 })
 const rules = ref<AlertRule[]>([])
 const statusFilter = ref('open')
 const levelFilter = ref('')
+const levelSelect = ref<HTMLSelectElement | null>(null)
+const showP0Filter = computed(() =>
+  (!statusFilter.value || statusFilter.value === 'open') &&
+  (!levelFilter.value || levelFilter.value === 'critical') &&
+  alerts.value.some(row => row.status === 'open' && priorityOf(row) === 'P0'),
+)
 const alertPage = ref(0)
 const ALERT_PAGE_SIZE = 50
 useListQuery(router, () => ({
@@ -136,10 +155,11 @@ const rulesError = ref('')
 let statsVersion = 0
 let alertsVersion = 0
 const alertsPending = ref(false)
+const rulesPending = ref(false)
 let rulesVersion = 0
 
 const startingDiagnoses = reactive(new Set<number>())
-const updatingAlerts = reactive(new Set<number>())
+const updatingAlerts = reactive(new Map<number, 'ack' | 'resolve'>())
 
 const METRIC_LABELS: Record<string, string> = {
   cpu: 'CPU 使用率',
@@ -221,6 +241,7 @@ watch(() => tab.value === 'alerts' && alerts.value.some(row => row.diagnosis?.st
 async function loadRules() {
   if (!canManageRules.value) return
   const version = ++rulesVersion
+  rulesPending.value = true
   rulesError.value = ''
   try {
     const resp = await listAlertRules()
@@ -236,6 +257,8 @@ async function loadRules() {
       rulesError.value = toErrorText(e, '读取告警规则失败')
       rules.value = []
     }
+  } finally {
+    if (version === rulesVersion) rulesPending.value = false
   }
 }
 
@@ -259,10 +282,19 @@ function onFilterChange() {
 }
 
 function quickFilter(status: string, level: string) {
-  if (statusFilter.value === status && levelFilter.value === level) return
+  if (statusFilter.value === status && levelFilter.value === level && !alertPage.value) {
+    if (readingCase.value) void returnToQueue()
+    return
+  }
   statusFilter.value = status
   levelFilter.value = level
   onFilterChange()
+}
+
+async function filterOpenP0() {
+  quickFilter('open', 'P0')
+  await nextTick()
+  levelSelect.value?.focus({ preventScroll: true })
 }
 
 function goAlertPage(page: number) {
@@ -277,18 +309,33 @@ async function refresh() {
 }
 
 async function updateStatus(a: AlertItem, action: 'ack' | 'resolve') {
-  if (!a.canOperate || updatingAlerts.has(a.id)) return
-  updatingAlerts.add(a.id)
+  if (!a.canOperate || a.status === 'resolved' || updatingAlerts.has(a.id)) return
+  updatingAlerts.set(a.id, action)
   try {
+    if (action === 'resolve') {
+      const host = a.hostName || `主机 #${a.hostId}`
+      const rule = a.ruleName || METRIC_LABELS[a.metric] || a.metric
+      const decision = await ElMessageBox.confirm(
+        `将 ${host} 的「${rule}」标记为已恢复？此操作仅更新告警状态，不会修复主机或验证故障是否消除。`,
+        `标记恢复 · 告警 #${a.id}`,
+        { type: 'warning', confirmButtonText: '确认标记恢复', cancelButtonText: '取消' },
+      )
+      if (decision !== 'confirm') return
+      const current = selected.value
+      if (!workspace.value?.isConnected || tab.value !== 'alerts' || current?.id !== a.id || !current.canOperate || current.status === 'resolved') {
+        ElMessage.warning('告警或操作权限已变化，请重新核对')
+        return
+      }
+    }
     const resp = action === 'ack' ? await ackAlert(a.id) : await resolveAlert(a.id)
     if (resp.code !== 0) {
-      ElMessage.error(resp.message)
+      ElMessage.error(resp.message || '更新告警状态失败')
       return
     }
-    ElMessage.success(action === 'ack' ? '已确认' : '已标记恢复')
+    ElMessage.success(action === 'ack' ? '已确认' : `告警 #${a.id} 已标记恢复，可在「已恢复」中查看`)
     await Promise.all([loadStats(), loadAlerts()])
   } catch (e) {
-    ElMessage.error(toErrorText(e, '操作失败'))
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(toErrorText(e, '操作失败'))
   } finally { updatingAlerts.delete(a.id) }
 }
 
@@ -593,11 +640,15 @@ onMounted(async () => {
           {{ statsError }} <button class="sk-btn" @click="loadStats">重试</button>
         </div>
         <section v-else class="alert-totals" aria-label="告警中心概览">
-          <button class="summary-item tone-primary" :aria-pressed="statusFilter === 'open' && levelFilter !== 'critical'" @click="quickFilter('open', levelFilter)">
-            <i class="alert-symbol"><RIcon name="bell-ring" :size="19"/></i><span>待处理</span><strong>{{ stats?.open ?? '—' }}</strong>
+          <button class="summary-item tone-primary" :aria-pressed="statusFilter === 'open' && levelFilter !== 'critical'" @click="quickFilter('open', levelFilter === 'critical' ? '' : levelFilter)">
+            <i class="alert-symbol"><RIcon name="bell-ring" :size="19"/></i><span>待处理</span>
+            <span v-if="levelFilter === 'critical'" class="scope-link">全部等级</span>
+            <strong v-else>{{ stats?.open ?? '—' }}</strong>
           </button>
-          <button class="summary-item tone-danger" :aria-pressed="statusFilter === 'open' && levelFilter === 'critical'" title="待处理的 P0 和 P1 告警" :disabled="['P2','P3'].includes(levelFilter)" @click="quickFilter('open', ['P0','P1'].includes(levelFilter) ? levelFilter : 'critical')">
-            <i class="alert-symbol"><RIcon name="triangle-alert" :size="19"/></i><span>高优先级<small> P0 / P1</small></span><strong>{{ stats?.critical ?? '—' }}</strong>
+          <button class="summary-item tone-danger" :aria-pressed="statusFilter === 'open' && levelFilter === 'critical'" title="查看全部待处理的 P0 和 P1 告警" @click="quickFilter('open', 'critical')">
+            <i class="alert-symbol"><RIcon name="triangle-alert" :size="19"/></i><span>高优先级<small v-if="!levelFilter || levelFilter === 'critical'"> P0 / P1</small></span>
+            <span v-if="levelFilter && levelFilter !== 'critical'" class="scope-link">P0 / P1</span>
+            <strong v-else>{{ stats?.critical ?? '—' }}</strong>
           </button>
           <button class="summary-item tone-ack" :aria-pressed="statusFilter === 'ack'" @click="quickFilter('ack', levelFilter)">
             <i class="alert-symbol"><RIcon name="circle-check" :size="19"/></i><span>已确认</span><strong>{{ stats?.ack ?? '—' }}</strong>
@@ -608,12 +659,18 @@ onMounted(async () => {
         <section class="queue-panel alert-inbox" :class="{ 'reading-case': readingCase && selected }" aria-label="告警队列">
           <header class="queue-header">
             <h2>告警队列 <span v-if="stats && !alertsError" class="match-count" role="status">{{ stats.matched }} 条</span></h2>
+            <button v-if="showP0Filter" type="button" class="p0-filter"
+              aria-label="查看 P0，本页有紧急告警，筛选所有待处理的 P0 告警"
+              title="本页有紧急告警，查看全部待处理的 P0 告警"
+              @click="filterOpenP0">
+              查看 P0<RIcon name="chevron-right" :size="14"/>
+            </button>
             <div class="queue-filters">
               <select v-model="statusFilter" aria-label="按状态筛选告警" @change="onFilterChange">
                 <option value="open">待处理</option><option value="ack">已确认</option>
                 <option value="resolved">已恢复</option><option value="">全部状态</option>
               </select>
-              <select v-model="levelFilter" aria-label="按级别筛选告警" @change="onFilterChange">
+              <select ref="levelSelect" v-model="levelFilter" aria-label="按级别筛选告警" @change="onFilterChange">
                 <option value="">全部等级</option><option value="critical">P0 / P1</option><option v-for="(name,key) in PRIORITIES" :key="key" :value="key">{{ key }} · {{ name }}</option>
               </select>
               <button v-if="levelFilter || statusFilter !== 'open'" class="reset-query" type="button" title="恢复待处理、全部等级" @click="quickFilter('open', '')"><RIcon name="rotate-ccw" :size="14"/>重置</button>
@@ -637,7 +694,7 @@ onMounted(async () => {
             <div v-if="selected" id="alert-case" ref="caseRegion" class="case-panel" role="region" aria-label="告警详情" tabindex="-1" @keydown.esc="returnToQueue">
               <button type="button" class="queue-back" @click="returnToQueue"><RIcon name="chevron-left" :size="16"/>返回告警队列</button>
               <AlertCase :alert="selected" :metric="METRIC_LABELS[selected.metric] || selected.metric" :status="statusText(selected.status)"
-                :admin="isAdmin" :diagnosing="startingDiagnoses.has(selected.id)" :updating="updatingAlerts.has(selected.id)"
+                :admin="isAdmin" :diagnosing="startingDiagnoses.has(selected.id)" :updating="updatingAlerts.get(selected.id)"
                 @update="updateStatus" @diagnose="onDiagnose">
                 <TeamAlertClaim v-if="!personal && selected.teamId" :key="selected.id" :alert="selected" />
               </AlertCase>
@@ -657,7 +714,7 @@ onMounted(async () => {
       <AlertPushSettings v-else-if="tab === 'push'" />
       <section v-else class="queue-panel rule-list" aria-label="告警规则">
         <header class="queue-header">
-          <h2>规则清单 <span v-if="!loading && !rulesError" class="match-count">{{ rules.length }} 条</span></h2>
+          <h2>规则清单 <span v-if="!loading && !rulesPending && !rulesError" class="match-count">{{ rules.length }} 条</span></h2>
           <div class="rule-head-actions">
             <button type="button" class="sk-btn sk-btn-ai" @click="askAiReviewRules">AI 评估规则覆盖</button>
             <button class="sk-btn sk-btn-primary" @click="openCreateRule">新增规则</button>
@@ -676,6 +733,7 @@ onMounted(async () => {
             </div>
           </li>
         </ul>
+        <PanelState v-else-if="loading || rulesPending" kind="loading" title="正在读取告警规则…" />
         <p v-else class="queue-empty">尚未配置告警规则</p>
       </section>
     </div>
@@ -844,7 +902,6 @@ onMounted(async () => {
 .alert-center .alert-totals .tone-ack {--tone:var(--disk-tone)}
 .alert-center .alert-totals .tone-success {--tone:var(--success)}
 .alert-center .alert-totals button {cursor:pointer}
-.alert-center .alert-totals button:disabled {cursor:default;opacity:.58}
 .alert-center .alert-totals button[aria-pressed=true] {
   background:color-mix(in srgb,var(--tone) 8%,var(--bg-card));
   border-color:color-mix(in srgb,var(--tone) 37%,var(--bg-card));
@@ -854,11 +911,18 @@ onMounted(async () => {
 .alert-totals .summary-item small {font-size:12px}
 .alert-center .alert-totals .summary-item strong {margin-left:auto;font:640 25px/1.2 var(--font-sans);letter-spacing:0;color:var(--text);overflow-wrap:anywhere}
 .alert-center .alert-totals .tone-danger strong {color:var(--danger)}
+.alert-center .summary-item .scope-link {margin-left:auto;color:var(--tone);font-weight:600}
 .alert-center .queue-panel .queue-header {
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 18px;border-bottom:1px solid var(--border);
 }
 .queue-panel .queue-header h2 {display:flex;align-items:center;gap:9px;margin:0;font-size:16px;font-weight:630;color:var(--text)}
 .queue-header .match-count {background:var(--bg-inset);color:var(--text-muted)}
+.p0-filter {
+  display:inline-flex;align-items:center;gap:3px;margin-inline-end:auto;min-height:36px;padding:0 7px 0 10px;
+  border:0;border-radius:8px;background:var(--danger-soft);color:var(--danger-text);
+  font:600 13px var(--font-sans);white-space:nowrap;cursor:pointer;
+}
+.p0-filter:active {box-shadow:inset 0 0 0 1px currentColor}
 .queue-filters,.rule-actions,.rule-name {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .queue-filters select {
   min-width:116px;height:36px;padding:0 10px;
@@ -928,6 +992,7 @@ onMounted(async () => {
   .alert-center :deep(.push-settings > :only-child) {grid-column:1/-1}
 }
 @media(hover:hover){
+  .p0-filter:hover {box-shadow:inset 0 0 0 1px currentColor}
   .alert-center .alert-totals button:enabled:hover,.alert-center .host-queue .host-group .queue-row:hover {border-color:var(--accent);background:var(--bg-hover)}
 }
 @container alert-space (max-width:1030px) {
@@ -944,6 +1009,7 @@ onMounted(async () => {
   .alert-totals .summary-item span {font-size:12px}
   .alert-totals .alert-symbol {display:none}
   .alert-center .alert-totals .summary-item strong {margin:0;font-size:21px}
+  .alert-center .summary-item .scope-link {margin:0;line-height:25px}
   .alert-center .queue-panel .queue-header {padding:11px 13px;gap:7px 10px}
   .alert-center .triage-body {grid-template-columns:minmax(0,1fr)}
   .alert-center .triage-body .host-queue {max-height:none;overflow:visible;border-inline-end:0;padding:0 9px 10px}

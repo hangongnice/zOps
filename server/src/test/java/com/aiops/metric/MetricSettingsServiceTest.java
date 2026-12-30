@@ -54,6 +54,22 @@ class MetricSettingsServiceTest {
     }
 
     @Test
+    void cleanupDistinguishesMissingSettingsFromInvalidRetention() {
+        when(config.all()).thenReturn(store);
+        assertEquals(7, service.retentionForCleanup(List.of(1L)).get(1L));
+        for (String raw : List.of(" ", "{", "[]", "null", "{}", "{\"retentionDays\":null}",
+                "{\"retentionDays\":0}", "{\"retentionDays\":1.5}", "{\"retentionDays\":4294967297}",
+                "{\"retentionDays\":\"bad\"}", "{\"retentionDays\":31}")) {
+            store.put(service.keyOf(1L), raw);
+            assertEquals(30, service.retentionForCleanup(List.of(1L)).get(1L), raw);
+        }
+        for (int days : List.of(1, 7, 30)) {
+            store.put(service.keyOf(1L), "{\"enabled\":false,\"retentionDays\":" + days + "}");
+            assertEquals(days, service.retentionForCleanup(List.of(1L)).get(1L));
+        }
+    }
+
+    @Test
     void bulkSettingsUseOneSnapshotAndOnlyRequestedHosts() {
         when(config.all()).thenReturn(Map.of(
             service.keyOf(1L), "{\"enabled\":false,\"intervalSeconds\":60}",

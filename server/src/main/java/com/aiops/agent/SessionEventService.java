@@ -32,6 +32,9 @@ public class SessionEventService {
         }
         row.setPayload(mapper.writeValueAsString(payload));
         row = repo.saveAndFlush(row);
+        // SSE 序号与数据库行号各自递增，补发时用行号核对已读的 REST 事件。
+        if (event instanceof AgentEvent.ToolCall call) call.setStoredEventId(row.getId());
+        if (event instanceof AgentEvent.ToolResult result) result.setStoredEventId(row.getId());
         if (event instanceof AgentEvent.Report report) report.setReportId(row.getId());
     }
     public boolean isScriptDraft(Long sessionId) {

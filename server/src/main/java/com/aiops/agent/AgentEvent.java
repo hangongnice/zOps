@@ -96,6 +96,9 @@ public interface AgentEvent {
 
     class ToolCall implements AgentEvent {
         @Getter
+        private Long storedEventId;
+        void setStoredEventId(Long id) { storedEventId = id; }
+        @Getter
         private final String callId;
         @Getter
         private final String toolName;
@@ -138,6 +141,9 @@ public interface AgentEvent {
 
     class ToolResult implements AgentEvent {
         @Getter
+        private Long storedEventId;
+        void setStoredEventId(Long id) { storedEventId = id; }
+        @Getter
         private final String callId;
         @Getter
         private final String toolName;
@@ -153,6 +159,17 @@ public interface AgentEvent {
         private final String stderr;
         @Getter
         private final String errorMessage;
+        private boolean auditUnconfirmed;
+        private boolean withoutCall;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean isWithoutCall() { return withoutCall; }
+        ToolResult withoutCall() { withoutCall = true; return this; }
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean isAuditUnconfirmed() { return auditUnconfirmed; }
+        public ToolResult withAuditUnconfirmed(boolean value) {
+            this.auditUnconfirmed = value;
+            return this;
+        }
         private java.util.List<HostOutcome> hostOutcomes = java.util.List.of();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         public java.util.List<HostOutcome> getHostOutcomes() { return hostOutcomes; }

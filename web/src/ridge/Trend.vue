@@ -10,6 +10,8 @@ const props=defineProps<{host?:number;total?:number;refresh:number;live?:Sample[
 const time=ref(props.live===undefined?1:0),historical=ref<Sample[]>([]),err=ref(''),busy=ref(false),hover=ref(-1)
 const streaming=computed(()=>time.value===0)
 const data=computed(()=>streaming.value ? props.live??[] : historical.value)
+const sampled=computed(()=>data.value.at(-1)?.hosts)
+const partial=computed(()=>sampled.value!=null && props.total!=null && sampled.value<props.total)
 const tip=computed(()=>props.interrupted?'连接中断，正在重试':props.pending?'读取采样中…':!props.live?.length?'近 5 分钟暂无采样':props.current?'近 5 分钟':'等待新采样')
 let ctl:AbortController|undefined
 let active=false
@@ -162,7 +164,8 @@ function key(e:KeyboardEvent){
 <template>
  <section class="rz-card rz-trend" :class="{streaming}">
   <header>
-    <h2>资源使用趋势 <span v-if="!host && streaming && current && data.length" class="sample-coverage">{{data.at(-1)?.hosts}} / {{total ?? '—'}} 台采样</span></h2>
+    <h2>资源使用趋势 <span v-if="!host && streaming && current && sampled!=null" class="sample-coverage" :class="{partial}"
+      title="按最近 30 秒内每台主机的最新采样统计，各项均值仅计算有读数的主机">{{sampled}} / {{total ?? '—'}} 台采样</span></h2>
     <div class="rz-seg glide" role="group" aria-label="时间范围" :style="{'--columns':ranges.length,'--chosen':ranges.indexOf(time)}">
       <button v-for="h in ranges" :key="h" :aria-pressed="time===h" @click="time=h">{{h?h+' 小时':'实时'}}</button>
     </div>
@@ -171,7 +174,7 @@ function key(e:KeyboardEvent){
     <button type="button" v-for="metric in keys" :key="metric" :style="{'--line':colors[metric]}"
       :aria-pressed="visible.includes(metric)" @click="toggle(metric)"
       :title="visible.includes(metric)?(visible.length===1?'显示所有指标':'隐藏'+names[metric]):'显示'+names[metric]">
-      <i/><span v-if="!host">平均</span>{{names[metric]}}<strong>{{fmt(data.at(-1)?.[metric])}}</strong>
+      <i :class="metric"/><span v-if="!host">平均</span>{{names[metric]}}<strong>{{fmt(data.at(-1)?.[metric])}}</strong>
     </button>
     <small v-if="streaming && available" class="trend-state" :class="{fresh:current}" title="每 2 秒检查一次新采样，曲线按主机实际采集时间更新">{{tip}}</small>
   </div>
@@ -190,7 +193,7 @@ function key(e:KeyboardEvent){
     <defs><linearGradient :id="gradientId+s.key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" :stop-color="s.color" :stop-opacity="s.key==='cpu'||series.length===1 ? .22 : .09"/><stop offset="1" :stop-color="s.color" stop-opacity=".015"/></linearGradient></defs>
     <template v-for="path in s.paths" :key="path.left">
      <polygon :points="path.area" :fill="'url(#'+gradientId+s.key+')'"/>
-     <polyline :points="path.points" :stroke="s.color" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/>
+     <polyline :points="path.points" :stroke="s.color" :stroke-dasharray="s.key==='mem'?'7 4':s.key==='disk'?'2 4':undefined" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/>
     </template>
    </g>
   </svg></div></div>
@@ -218,6 +221,10 @@ function key(e:KeyboardEvent){
 <style scoped>
 .sample-coverage{display:inline-flex;align-items:center;gap:6px;color:var(--text-muted);font-size:12px;font-weight:450;vertical-align:middle;margin-left:6px;white-space:nowrap}
 .sample-coverage::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--rz-teal)}
+.sample-coverage.partial{color:var(--warn-text);font-weight:550}
+.sample-coverage.partial::before{background:currentColor}
+.rz-trend .rz-leg button[aria-pressed=true] i.mem{background:linear-gradient(to right,var(--line) 40%,transparent 40% 60%,var(--line) 60%)}
+.rz-trend .rz-leg button[aria-pressed=true] i.disk{background:radial-gradient(circle,var(--line) 1.4px,transparent 1.6px) center/4px 4px}
 .plot-track { position:relative; width:100%; height:100%; transform-origin:0 50% }
 .sample-gap {
   position:absolute; inset-block:0; box-sizing:border-box; container-type:inline-size;

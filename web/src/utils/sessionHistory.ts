@@ -72,6 +72,8 @@ export type MsgPayload =
       errorMessage: string
       done: boolean
       cancelled?: boolean
+      unconfirmed?: boolean
+      auditUnconfirmed?: boolean
       hostId?: number | null
       /**
        * 护栏判定的性质：true=只读命令，false=写操作。
@@ -101,78 +103,148 @@ export interface StoredRemediation {
 }
 type Tool = Extract<MsgPayload, { kind: 'tool' }>
 
+export function markUnconfirmed(tool: Tool) {
+  if (tool.done) return
+  tool.done = true
+  tool.unconfirmed = true
+  tool.errorMessage = '未收到完整执行结果，请先核对远端状态，避免重复执行。'
+}
+
+export function sameTool(tool: Tool, name: string, command: string, hostId?: number | null) {
+  return (!name || !tool.name || tool.name === name)
+    && (!command || !tool.command || tool.command === command)
+    && (hostId == null || tool.hostId == null || tool.hostId === hostId)
+}
+
+// 回执没有轮次或命令。若旧调用也在等回执，不能凭同一个 ID 把成功归给新调用。
+export function receiptTarget(tools: Iterable<MsgPayload>, id: string, name: string) {
+  const candidates: Tool[] = []
+  for (const tool of tools) {
+    if (tool.kind !== 'tool' || tool.callId !== id || !sameTool(tool, name, '')) continue
+    if (!tool.done || tool.unconfirmed) candidates.push(tool)
+  }
+  if (candidates.length === 1) return candidates[0]
+  for (const tool of candidates) markUnconfirmed(tool)
+}
+
 export function restoreSessionHistory(
   messages: Array<Record<string, unknown>>,
   events: StoredEvent[] = [],
   remediations: StoredRemediation[] = [],
   materialOnly = false,
 ): MsgPayload[] {
-  const tools = new Map<string, Tool>()
-  const callsByMessage = new Map<Record<string, unknown>, string[]>()
+  const declarations = new Map<string, Tool[]>()
+  const callsByMessage = new Map<Record<string, unknown>, Tool[]>()
   for (const message of messages) {
+    if (message.role === 'tool') {
+      const id = String(message.toolCallId || '')
+      const tool = receiptTarget(declarations.get(id) || [], id, '')
+      if (!tool) continue
+      const text = String(message.content || '')
+      const code = /退出码[：:]\s*(-?\d+)/.exec(text)
+      tool.done = true
+      tool.exitCode = code ? Number(code[1]) : null
+      tool.ok = tool.exitCode === 0
+      tool.execMs = Number(/耗时\s*(\d+)ms/.exec(text)?.[1] || 0)
+      tool.stdout = text
+      if (!code) tool.errorMessage = '历史工具返回值；请根据原始输出判断'
+      continue
+    }
     if (!message.toolCallsJson) continue
     try {
       const calls = JSON.parse(String(message.toolCallsJson)) as Array<{
         id: string; function?: { name?: string; arguments?: string | Record<string, unknown> }
       }>
-      const ids: string[] = []
+      const declared: Tool[] = []
       for (const call of calls) {
         const args = typeof call.function?.arguments === 'string'
           ? JSON.parse(call.function.arguments) : call.function?.arguments || {}
         const hostId = args.hostId == null ? null : Number(args.hostId)
-        tools.set(call.id, { kind: 'tool', callId: call.id, name: call.function?.name || '',
+        const tool: Tool = { kind: 'tool', callId: call.id, name: call.function?.name || '',
           command: String(args.command || ''), purpose: String(args.purpose || ''),
           hostId, done: false, ok: false, exitCode: null, execMs: 0,
-          stdout: '', stderr: '', errorMessage: '' })
-        ids.push(call.id)
+          stdout: '', stderr: '', errorMessage: '' }
+        declared.push(tool)
+        const group = declarations.get(call.id) || []
+        group.push(tool)
+        declarations.set(call.id, group)
       }
-      callsByMessage.set(message, ids)
+      callsByMessage.set(message, declared)
     } catch { /* 旧记录格式损坏时保留其他消息 */ }
   }
-  for (const message of messages) {
-    if (message.role !== 'tool') continue
-    const tool = tools.get(String(message.toolCallId || ''))
-    if (!tool) continue
-    const text = String(message.content || '')
-    const code = /退出码[：:]\s*(-?\d+)/.exec(text)
-    tool.done = true
-    tool.exitCode = code ? Number(code[1]) : null
-    tool.ok = tool.exitCode === 0
-    tool.execMs = Number(/耗时\s*(\d+)ms/.exec(text)?.[1] || 0)
-    tool.stdout = text
-    if (!code) tool.errorMessage = '历史工具返回值；请根据原始输出判断'
-  }
+  const eventCalls = new Map<number, Tool>()
+  const groups = new Map<string, Tool[]>()
+  const pendingTools = new Set<Tool>()
+  const seen = new Set<number>()
   for (const event of events) {
+    if (seen.has(event.id)) continue
+    seen.add(event.id)
     const p = event.data
+    const id = String(p.callId || '')
+    const name = String(p.toolName || '')
     if (event.type === 'ToolCall') {
-      const id = String(p.callId || '')
-      if (!tools.has(id)) tools.set(id, { kind: 'tool', callId: id,
-        name: String(p.toolName || ''), command: String(p.command || ''),
-        purpose: String(p.purpose || ''), hostId: p.hostId == null ? null : Number(p.hostId),
-        done: false, ok: false, exitCode: null, execMs: 0, stdout: '', stderr: '', errorMessage: '' })
-      const tool = tools.get(id)
+      const group = groups.get(id) || []
+      const command = String(p.command || '')
+      const hostId = p.hostId == null ? null : Number(p.hostId)
+      let tool = group.at(-1)
+      if (!tool || tool.done || !sameTool(tool, name, command, hostId)) {
+        tool = { kind: 'tool', callId: id, name, command, purpose: String(p.purpose || ''), hostId,
+          done: false, ok: false, exitCode: null, execMs: 0, stdout: '', stderr: '', errorMessage: '' }
+        group.push(tool)
+        groups.set(id, group)
+        pendingTools.add(tool)
+      }
+      eventCalls.set(event.id, tool)
       // pending 的那条是「刚开跑、护栏未判」，readOnly 不可信；
       // 只有执行完补发的第二条才带真实判定，用它覆盖。
-      if (tool) Object.assign(tool, {
+      Object.assign(tool, {
         hostId: p.hostId == null ? tool.hostId : Number(p.hostId),
         command: String(p.command || tool.command),
         purpose: String(p.purpose || tool.purpose),
         ...(p.pending === true ? {} : { readOnly: p.readOnly === true }),
       })
     } else if (event.type === 'ToolResult') {
-      const tool = tools.get(String(p.callId || ''))
-      if (tool) Object.assign(tool, { done: true, ok: p.ok === true,
+      if (p.withoutCall === true) continue
+      const tool = receiptTarget(groups.get(id) || [], id, name)
+      if (!tool) continue
+      pendingTools.delete(tool)
+      Object.assign(tool, { done: true, ok: p.ok === true,
+        unconfirmed: false, auditUnconfirmed: p.auditUnconfirmed === true,
         cancelled: String(p.errorMessage || '').startsWith('命令已取消') || String(p.errorMessage || '').startsWith('任务已停止'),
         exitCode: p.exitCode == null ? null : Number(p.exitCode), execMs: Number(p.durationMs || 0),
         stdout: String(p.stdout || ''), stderr: String(p.stderr || ''), errorMessage: String(p.errorMessage || ''),
         ...(Array.isArray(p.hostOutcomes) ? {hostOutcomes:hostOutcomes(p.hostOutcomes)} : {}) })
-    } else if (event.type === 'Cancelled') {
-      for (const [id, tool] of tools) {
-        const start = events.find(e => e.type === 'ToolCall' && String(e.data.callId || '') === id)
-        if (start && start.id <= event.id && !tool.done) Object.assign(tool, {
-          done: true, cancelled: true, errorMessage: '任务已停止，执行结果未确认',
+    } else if (event.type === 'Cancelled' || event.type === 'Failed') {
+      for (const tool of pendingTools) {
+        if (event.type === 'Failed') markUnconfirmed(tool)
+        else Object.assign(tool, {
+          done: true, cancelled: true, unconfirmed: true, errorMessage: '任务已停止，执行结果未确认',
         })
       }
+      pendingTools.clear()
+    }
+  }
+  // 两条记录流独立落库。按出现顺序匹配，缺段时只接纳唯一兼容的声明。
+  const matched = new Map<Tool, Tool>()
+  for (const [id, group] of groups) {
+    const declared = declarations.get(id) || []
+    for (const [index, tool] of group.entries()) {
+      const compatible = (item: Tool) => sameTool(item, tool.name, tool.command, tool.hostId)
+      let item = declared[index]
+      if (declared.length !== group.length) {
+        const options = declared.filter(compatible)
+        if (options.length !== 1) continue
+        item = options[0]!
+        if (group.filter(other => sameTool(item, other.name, other.command, other.hostId)).length !== 1) continue
+      }
+      if (!item || !compatible(item) || matched.has(item)) continue
+      if (!tool.done && item.done) Object.assign(tool, { done: true, ok: item.ok, exitCode: item.exitCode,
+        stdout: item.stdout, execMs: item.execMs, errorMessage: item.errorMessage })
+      tool.command ||= item.command
+      tool.name ||= item.name
+      tool.purpose ||= item.purpose
+      tool.hostId ??= item.hostId
+      matched.set(item, tool)
     }
   }
   const reports = events.filter((e) => e.type === 'Report').slice()
@@ -189,10 +261,9 @@ export function restoreSessionHistory(
   }
   const outcomes = new Map(remediations.map((r) => [r.reportId, r]))
   const out: MsgPayload[] = []
-  const shownTools = new Set<string>()
-  const showTool = (id: string) => {
-    const tool = tools.get(id)
-    if (tool && !shownTools.has(id)) { out.push(tool); shownTools.add(id) }
+  const shownTools = new Set<Tool>()
+  const showTool = (tool?: Tool) => {
+    if (tool && !shownTools.has(tool)) { out.push(tool); shownTools.add(tool) }
   }
   const shownEvents = new Set<number>()
   const showEventsThrough = (lastId = Number.POSITIVE_INFINITY) => {
@@ -200,7 +271,7 @@ export function restoreSessionHistory(
       if (event.id > lastId || shownEvents.has(event.id)) continue
       shownEvents.add(event.id)
       const p = event.data
-      if (event.type === 'ToolCall') showTool(String(p.callId || ''))
+      if (event.type === 'ToolCall') showTool(eventCalls.get(event.id))
       if (event.type === 'ExpertOpinion') out.push({ kind: 'expert',
         role: String(p.role || '专家'), key: String(p.roleKey || ''),
         color: String(p.color || '#64748b'), text: String(p.text || ''), ok: p.ok !== false })
@@ -229,7 +300,7 @@ export function restoreSessionHistory(
     }
   }
   for (const message of messages) {
-    for (const id of callsByMessage.get(message) || []) showTool(id)
+    for (const tool of callsByMessage.get(message) || []) showTool(matched.get(tool) || tool)
     const role = String(message.role || '')
     const text = String(message.content || '').trim()
     if (role === 'user' && text) out.push({ kind: 'me', text })
@@ -263,7 +334,6 @@ export function restoreSessionHistory(
   }
   showEventsThrough()
 
-  for (const id of tools.keys()) showTool(id)
   normalizeReportChoices(out)
   return out
 }

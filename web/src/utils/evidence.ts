@@ -47,10 +47,10 @@ export function splitEvidenceLines(evidence: string, tools: ToolRef[]): Evidence
 }
 
 export function computeCoverage(
-  tools: Array<{ ok?: boolean; done?: boolean; hostId?: number | null }>,
+  tools: Array<{ ok?: boolean; done?: boolean; unconfirmed?: boolean; hostId?: number | null }>,
   fallbackHosts = 1,
 ): Coverage {
-  const finished = tools.filter((t) => t.done !== false)
+  const finished = tools.filter((t) => t.done !== false && !t.unconfirmed)
   const hostIds = new Set<number>()
   for (const t of finished) {
     if (t.hostId != null) {

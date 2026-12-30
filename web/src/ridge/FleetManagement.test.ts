@@ -56,9 +56,10 @@ it('无监控数据时保留资产语义，过期的采集时间单独标识', a
   expect(page.get('time').text()).toContain('数据过期')
 })
 
-it('总览仍只展示四台，隐藏主机管理专属工具栏和翻页', () => {
+it('总览保留全部主机供滚动浏览，隐藏主机管理专属工具栏和翻页', () => {
   const page = mount(Fleet, { props: { rows, short: true }, global })
-  expect(page.findAll('.rz-hrow.record')).toHaveLength(4)
+  expect(page.findAll('.fleet-table .rz-hrow.record')).toHaveLength(rows.length)
+  expect(page.findAll('.record').at(-1)?.text()).toContain(rows.at(-1)!.name)
   expect(page.find('.fleet-filters').exists()).toBe(false)
   expect(page.find('.fleet-page').exists()).toBe(false)
   expect(page.text()).toContain('查看全部')

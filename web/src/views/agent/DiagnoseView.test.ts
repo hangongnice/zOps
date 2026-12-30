@@ -955,6 +955,23 @@ describe('诊断台 · 带 query 进入必须生效（P0 回归）', () => {
     wrapper.unmount()
   })
 
+  it('两轮工具重号时，从执行记录定位第二次调用只展开并高亮第二张卡', async () => {
+    const events = ['first', 'second'].flatMap((command, i) => [
+      { id: i*2+1, type: 'ToolCall', data: { callId: 'repeat', command, readOnly: true } },
+      { id: i*2+2, type: 'ToolResult', data: { callId: 'repeat', ok: true, exitCode: 0, stdout: command } },
+    ])
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, hostId: 2, messages: [], events } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    try {
+      await wrapper.get('[aria-label="执行记录"]').trigger('click')
+      await wrapper.findAll('[aria-label="定位执行步骤"] button')[1]!.trigger('click')
+      await flushPromises()
+      const steps = wrapper.findAll('[data-call-id="repeat"]')
+      expect(steps.map(s => (s.get('details').element as HTMLDetailsElement).open)).toEqual([false,true])
+      expect(steps.map(s => s.classes().includes('flash'))).toEqual([false,true])
+    } finally { wrapper.unmount() }
+  })
+
   it('旧的侧栏偏好不会占用版面，执行记录可定位并展开对应步骤', async () => {
     localStorage.setItem('aiops.contextCollapsed', 'false')
     getSession.mockResolvedValue({ code: 0, data: {
@@ -1335,7 +1352,7 @@ describe('诊断台 · 流式分片并进同一个气泡', () => {
       expect(wrapper.findAll('.turn.me')).toHaveLength(50)
       const scroll = vi.fn()
       vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(scroll)
-      if (kind === 'tool') await state.locateTool('old-call')
+      if (kind === 'tool') await state.locateTool('old-tool')
       else await wrapper.get('.report-jump').trigger('click')
       await flushPromises()
       expect(wrapper.get('[data-testid="history-fold-toggle"]').attributes('aria-expanded')).toBe('true')
@@ -2295,6 +2312,189 @@ describe('诊断台 · 会话与流处理边界（A3）', () => {
     frames.splice(0).forEach(cb => cb(16))
     await flushPromises()
     expect(wrapper.findAll('.bub.ai.is-card-bub')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('复用 callId 时按调用分卡，补发去重，失败后迟到的回执只纠正本次', async () => {
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: true, messages: [] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    emitReplayEnd(stream)
+    const state = (wrapper.vm as any).$.setupState
+    const call = { callId: 'same', toolName: 'exec_command', command: 'first', pending: true }
+    const result = { callId: 'same', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'old' }
+    fire(stream, 'ToolCall', call)
+    fire(stream, 'ToolCall', { ...call, pending: false, readOnly: true })
+    fire(stream, 'ToolResult', result)
+    fire(stream, 'Final', { text: '完成', rounds: 1, totalMs: 10, usage: USAGE })
+    state.push({ kind: 'me', text: '下一轮' })
+    state.running = true
+    fire(stream, 'ToolCall', { ...call, command: 'second' })
+    stream.listeners.ToolResult?.forEach(fn => fn(makeEvent('ToolResult', JSON.stringify(result), '3')))
+    expect(state.executionSteps).toHaveLength(2)
+    expect(state.executionSteps[1]).toMatchObject({ command: 'second', done: false, stdout: '' })
+    fire(stream, 'Failed', { message: '中断' })
+    expect(state.executionSteps[1].unconfirmed).toBe(true)
+    fire(stream, 'ToolResult', { ...result, exitCode: 1, ok: false, stdout: 'new' })
+    expect(state.executionSteps[0]).toMatchObject({ command: 'first', ok: true, stdout: 'old' })
+    expect(state.executionSteps[1]).toMatchObject({ ok: false, exitCode: 1, stdout: 'new', unconfirmed: false })
+    wrapper.unmount()
+  })
+
+  it('两轮相同命令和 ID 都缺回执时，旧成功不能覆盖任一未确认状态', async () => {
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: true, messages: [] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    emitReplayEnd(stream)
+    const state = (wrapper.vm as any).$.setupState
+    const call = { callId: 'same', toolName: 'exec_command', command: 'check', pending: true }
+    fire(stream, 'ToolCall', call)
+    fire(stream, 'Failed', { message: '中断' })
+    state.push({ kind: 'me', text: '再检查一次' })
+    state.running = true
+    fire(stream, 'ToolCall', call)
+    fire(stream, 'ToolCall', { ...call, pending: false, readOnly: true })
+    expect(state.executionSteps).toMatchObject([{ unconfirmed: true }, { done: false, stdout: '' }])
+    fire(stream, 'ToolResult', { callId: 'same', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'old' })
+    expect(state.executionSteps).toMatchObject([
+      { unconfirmed: true, ok: false, stdout: '' }, { unconfirmed: true, ok: false, stdout: '' },
+    ])
+    wrapper.unmount()
+  })
+
+  it.each([true, false])('运行中恢复：REST 的第二次调用不能认领首次 SSE 补发的旧成功，持久事件编号 %s', async numbered => {
+    const call = { callId: 'same', toolName: 'exec_command', command: 'check', hostId: 1, pending: true }
+    const judged = { ...call, pending: false, readOnly: false }
+    const result = { callId: 'same', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'old' }
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: true, messages: [], events: [
+      { id: 101, type: 'ToolCall', data: call }, { id: 102, type: 'ToolCall', data: judged },
+      { id: 103, type: 'ToolResult', data: result }, { id: 104, type: 'ToolCall', data: call },
+    ] } })
+    const requests = chatRequest.mock.calls.length
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    const state = (wrapper.vm as any).$.setupState
+    const replay = (storedEventId: number, data: object) => numbered ? { ...data, storedEventId } : data
+    fire(stream, 'ToolCall', replay(101, call))
+    fire(stream, 'ToolCall', replay(102, judged))
+    fire(stream, 'ToolResult', replay(103, result))
+    expect(state.executionSteps).toMatchObject([{ stdout: 'old' }, { ok: false, stdout: '' }])
+    fire(stream, 'ToolCall', replay(104, call))
+    fire(stream, 'AssistantText', { text: '尚未落库的正文' })
+    emitReplayEnd(stream)
+    expect(state.executionSteps).toHaveLength(2)
+    if (numbered) expect(state.executionSteps[1].done).toBe(false)
+    else expect(state.executionSteps[1].unconfirmed).toBe(true)
+    expect(state.msgs).toContainEqual(expect.objectContaining({ kind: 'ai', text: '尚未落库的正文' }))
+    fire(stream, 'ToolCall', replay(105, judged))
+    fire(stream, 'ToolResult', replay(106, { ...result, stdout: 'new', ok: false, exitCode: 1 }))
+    expect(state.executionSteps).toMatchObject([{ stdout: 'old', ok: true }, { stdout: 'new', ok: false }])
+    expect(chatRequest.mock.calls).toHaveLength(requests)
+    wrapper.unmount()
+  })
+
+  it('补发按库内事件编号精确去重，保留间隙内的新调用和结果，换会话重置', async () => {
+    const call = { callId: 'x', toolName: 'exec_command', command: 'check', pending: true }
+    const result = { callId: 'x', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'ok' }
+    getSession.mockImplementation((id: number) => Promise.resolve({ code: 0, data: { id, running: true, messages: [],
+      events: id === 9 ? [
+        { id: 30, type: 'ToolCall', data: call }, { id: 40, type: 'ToolResult', data: result },
+        { id: 90, type: 'ToolCall', data: { ...call, callId: 'y' } },
+      ] : [] } }))
+    const { wrapper, router } = await mountViaRoute('/diagnose?session=9')
+    const state = (wrapper.vm as any).$.setupState
+    const first = FakeEventSource.instances[0]
+    fire(first, 'ToolCall', { ...call, storedEventId: 30 })
+    fire(first, 'ToolResult', { ...result, storedEventId: 40 })
+    fire(first, 'ToolCall', { ...call, storedEventId: 50 })
+    fire(first, 'ToolResult', { ...result, storedEventId: 51 })
+    fire(first, 'ToolResult', { ...result, storedEventId: 91, callId: 'y', stdout: 'between' })
+    emitReplayEnd(first)
+    expect(state.executionSteps).toMatchObject([{ stdout: 'ok' }, { stdout: 'between' }, { stdout: 'ok' }])
+    await router.push('/diagnose?session=10')
+    await flushPromises()
+    const second = FakeEventSource.instances[1]
+    fire(second, 'ToolCall', { ...call, storedEventId: 30 })
+    fire(second, 'ToolResult', { ...result, storedEventId: 40, stdout: 'other' })
+    emitReplayEnd(second)
+    expect(state.executionSteps).toMatchObject([{ stdout: 'other' }])
+    wrapper.unmount()
+  })
+
+  it('已结束会话恢复时，库内编号未见过的真实结果仍可纠正待核对卡片', async () => {
+    const call = { callId: 'x', toolName: 'exec_command', command: 'check' }
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: false, messages: [], events: [
+      { id: 7, type: 'ToolCall', data: call }, { id: 8, type: 'Failed', data: {} },
+    ] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    const state = (wrapper.vm as any).$.setupState
+    fire(stream, 'ToolCall', { ...call, storedEventId: 7 })
+    const result = { callId: 'x', toolName: 'exec_command', storedEventId: 9, ok: true, exitCode: 0, stdout: 'late' }
+    fire(stream, 'ToolResult', result)
+    emitReplayEnd(stream)
+    fire(stream, 'ToolCall', { ...call, storedEventId: 10 })
+    fire(stream, 'ToolResult', result)
+    expect(state.executionSteps).toMatchObject([{ stdout: 'late', ok: true }, { done: false, stdout: '' }])
+    wrapper.unmount()
+  })
+
+  it('旧版补发保留同 ID 不同命令的新卡，不猜测未编号回执的归属', async () => {
+    const call = { callId: 'x', toolName: 'exec_command', command: 'old', pending: true }
+    const result = { callId: 'x', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'old' }
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: true, messages: [], events: [
+      { id: 1, type: 'ToolCall', data: call }, { id: 2, type: 'ToolResult', data: result },
+    ] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    const state = (wrapper.vm as any).$.setupState
+    fire(stream, 'ToolCall', call)
+    fire(stream, 'ToolResult', result)
+    expect(state.msgs).toContainEqual(expect.objectContaining({ kind: 'sys', text: expect.stringContaining('无法区分同号调用') }))
+    fire(stream, 'ToolCall', { ...call, command: 'new' })
+    fire(stream, 'ToolResult', result)
+    emitReplayEnd(stream)
+    expect(state.executionSteps).toMatchObject([
+      { command: 'old', stdout: 'old' }, { command: 'new', unconfirmed: true, stdout: '' },
+    ])
+    wrapper.unmount()
+  })
+
+  it('下一轮无 ToolCall 的拒绝回执不得覆盖上一轮未确认卡片', async () => {
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: true, messages: [] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    emitReplayEnd(stream)
+    const state = (wrapper.vm as any).$.setupState
+    fire(stream, 'ToolCall', { callId: 'x', toolName: 'exec_command', command: 'check', storedEventId: 1 })
+    fire(stream, 'Failed', { message: '中断' })
+    state.push({ kind: 'me', text: '下一轮' })
+    state.running = true
+    fire(stream, 'ToolResult', { callId: 'x', toolName: 'exec_command', withoutCall: true,
+      storedEventId: 2, ok: false, errorMessage: '本次已跳过' })
+    expect(state.executionSteps).toMatchObject([{ command: 'check', unconfirmed: true, exitCode: null }])
+    fire(stream, 'ToolResult', { callId: 'x', toolName: 'exec_command', storedEventId: 3, ok: true, exitCode: 0 })
+    expect(state.executionSteps).toMatchObject([{ command: 'check', ok: true, exitCode: 0 }])
+    wrapper.unmount()
+  })
+
+  it('已结束会话的旧回执补发不得纠正下一轮同 ID 的未确认卡', async () => {
+    const call = { callId: 'same', toolName: 'exec_command', command: 'first' }
+    const result = { callId: 'same', toolName: 'exec_command', ok: true, exitCode: 0, stdout: 'old' }
+    getSession.mockResolvedValue({ code: 0, data: { id: 9, running: false, messages: [], events: [
+      { id: 1, type: 'ToolCall', data: call }, { id: 2, type: 'ToolResult', data: result },
+      { id: 3, type: 'ToolCall', data: { ...call, command: 'second' } },
+      { id: 4, type: 'Failed', data: { message: '中断' } },
+    ] } })
+    const { wrapper } = await mountViaRoute('/diagnose?session=9')
+    const stream = FakeEventSource.instances[0]
+    const state = (wrapper.vm as any).$.setupState
+    fire(stream, 'ToolCall', call)
+    fire(stream, 'ToolResult', result)
+    emitReplayEnd(stream)
+    expect(state.executionSteps).toMatchObject([{ stdout: 'old' }, { command: 'second', unconfirmed: true, stdout: '' }])
+    fire(stream, 'ToolResult', { ...result, stdout: 'late' })
+    expect(state.executionSteps[1]).toMatchObject({ stdout: 'late', unconfirmed: false })
     wrapper.unmount()
   })
 

@@ -38,9 +38,10 @@ export type ToolMsg = Extract<Msg, { kind: 'tool' }>
 export const toolOutcomeLabels = { running: '执行中', failed: '失败', success: '完成', unknown: '待核对', cancelled: '已停止' }
 
 /** 工具可能先返回成功标记、再补充非零退出码，记录索引与正文使用同一判定。 */
-export function toolOutcome(tool: { done: boolean; ok?: boolean; exitCode?: number | null; errorMessage?: string; cancelled?: boolean }) {
+export function toolOutcome(tool: { done: boolean; ok?: boolean; exitCode?: number | null; errorMessage?: string; cancelled?: boolean; unconfirmed?: boolean }) {
   if (tool.cancelled) return 'cancelled'
   if (!tool.done) return 'running'
+  if (tool.unconfirmed) return 'unknown'
   if (tool.errorMessage || tool.ok === false || (tool.exitCode != null && tool.exitCode !== 0)) return 'failed'
   return tool.ok === true || tool.exitCode === 0 ? 'success' : 'unknown'
 }

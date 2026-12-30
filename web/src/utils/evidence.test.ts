@@ -102,10 +102,11 @@ describe('computeCoverage', () => {
     expect(coverage).toEqual({ commands: 3, hosts: 2, failures: 1 })
   })
 
-  it('忽略尚未完成的工具调用', () => {
+  it('忽略尚未完成和缺少回执的工具调用', () => {
     const coverage = computeCoverage([
       { done: true, ok: true, hostId: 1 },
       { done: false, ok: false, hostId: 1 },
+      { done: true, ok: false, unconfirmed: true, hostId: 2 },
     ])
 
     expect(coverage.commands).toBe(1)

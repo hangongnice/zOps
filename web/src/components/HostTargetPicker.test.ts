@@ -73,5 +73,12 @@ describe('HostTargetPicker', () => {
     await wrapper.find('.host-tag').trigger('click')
 
     expect(wrapper.find('.tm-add').exists()).toBe(false)
+    expect(wrapper.get('.tm-current').text()).toContain('云靶机A')
+    expect(wrapper.get('.tm-current').text()).toContain('a.example.com:22')
+    expect(wrapper.get('.tm-host').attributes('aria-current')).toBe('true')
+    await wrapper.setProps({ allHosts: true })
+    expect(wrapper.get('.tm-current').text()).not.toContain('a.example.com')
+    expect(wrapper.get('.tm-current').text()).toContain('全部主机')
+    expect(wrapper.get('.tm-host').attributes('aria-current')).toBeUndefined()
   })
 })

@@ -17,6 +17,18 @@ class SessionEventIntegrationTest {
     @Autowired SessionRepositories.SessionEventRepo repo;
     @Autowired SessionRepositories.RemediationRepo tasks;
     @Autowired AgentSessionService sessions;
+    @Test void streamedToolEventsExposeTheSameIdsAsStoredHistoryAcrossRepeatedCallIds() {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        for (int turn = 0; turn < 2; turn++) {
+            var call = new AgentEvent.ToolCall("same", "exec_command", "df -h", "disk", 7L, true);
+            var result = new AgentEvent.ToolResult("same", "exec_command", 0, true, 2, "ok", "", null);
+            events.capture(994L, call);
+            events.capture(994L, result);
+            var rows = events.list(994L);
+            assertEquals(rows.get(turn * 2).get("id"), mapper.valueToTree(call).path("storedEventId").asLong());
+            assertEquals(rows.get(turn * 2 + 1).get("id"), mapper.valueToTree(result).path("storedEventId").asLong());
+        }
+    }
     @Test void reportIdSurvivesReloadAndCannotBeUsedForAnotherSession() {
         AgentEvent.Report report = new AgentEvent.Report("high", "nginx failed", "status failed",
             "systemctl restart nginx", "curl localhost", false, List.of(), "");

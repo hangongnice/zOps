@@ -116,7 +116,8 @@ public class AlertEngine {
                     Host recovered = currentHost;
                     if (resolved != null) afterCommit(() -> notifier.deliverScoped(
                         "指标已恢复 · " + recovered.getName(), "规则「" + rule.getName() + "」已恢复正常。",
-                        recovered.getId(),recovered.getCreatedBy(),recovered.getTeamId(),false,resolved));
+                        recovered.getId(), rule.personalRule() ? rule.getCreatedBy() : recovered.getCreatedBy(),
+                        recovered.getTeamId(), rule.personalRule(), resolved));
                 }
             } catch (RuntimeException e) {
                 // 一条规则算错不该影响其它规则，更不该影响采集

@@ -19,7 +19,7 @@ export const DEFAULT_EXPERT_COLOR = '#64748b'
 export interface DiagnoseSessionCtx {
   router: Router
   openOrFocusTab: (id: number, title: string) => void
-  replaceMessages: (next: Msg[]) => void
+  replaceMessages: (next: Msg[], events?: StoredEvent[]) => void
   resetSubagents: () => void
   scrollToBottom: (force?: boolean) => void
   subscribe: (id: number, expectReplay?: boolean, replayMayRender?: boolean, wire?: (stream: EventSource, id: number) => void) => void
@@ -149,7 +149,7 @@ export function useDiagnoseSession(ctx: DiagnoseSessionCtx) {
       } : null
       ctx.onResetApproval()
       ctx.resetSubagents()
-      ctx.replaceMessages(out)
+      ctx.replaceMessages(out, stored.events)
       ctx.sessionId.value = sid
       ctx.openOrFocusTab(sid, meta.title || '')
       ctx.scrollToBottom(true)

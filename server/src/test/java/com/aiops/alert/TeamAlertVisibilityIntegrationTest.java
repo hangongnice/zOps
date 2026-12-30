@@ -44,6 +44,7 @@ class TeamAlertVisibilityIntegrationTest {
     @Autowired AlertEngine engine;
     @Autowired AlertController controller;
     @Autowired MonitorService monitor;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     private SysUser user(String prefix) {
         SysUser u = new SysUser();
@@ -69,6 +70,44 @@ class TeamAlertVisibilityIntegrationTest {
         r.setDurationCount(1); r.setScope(scope); r.setTargetIds(host.getId().toString());
         r.setCreatedBy(owner);
         return rules.save(r);
+    }
+
+    @Test
+    void recoveryKeepsPrivateRuleOutOfTeamAndAdminInboxes() {
+        SysUser owner = user("owner");
+        SysUser member = user("member");
+        SysUser admin = user("admin");
+        admin.setRole(SysUser.ROLE_ADMIN);
+        users.save(admin);
+        Team team = teams.createTeam("recovery-" + UUID.randomUUID(), "", owner);
+        join(team, owner, member, TeamRole.READONLY);
+        Host host = new Host();
+        host.setName("recovery"); host.setHost("10.0.0.10"); host.setPort(22);
+        host.setUsername("root"); host.setPasswordEnc("x");
+        host.setCreatedBy(owner.getUsername()); host.setTeamId(team.getId());
+        hosts.save(host);
+        String personal = "personal-" + UUID.randomUUID();
+        String shared = "shared-" + UUID.randomUUID();
+        rule(personal, host, AlertRule.SCOPE_OWNED_HOSTS, owner.getUsername());
+        rule(shared, host, AlertRule.SCOPE_HOSTS, owner.getUsername());
+        HostMetric metric = new HostMetric();
+        metric.setCpuPct(90.0);
+        engine.evaluate(host, metric);
+        metric.setCpuPct(0.0);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            engine.evaluate(host, metric);
+            tx.setRollbackOnly();
+        });
+        assertEquals(2, controller.list("open", null, 100, 0, request(owner)).getData().size());
+        engine.evaluate(host, metric);
+        engine.evaluate(host, metric);
+        for (SysUser recipient : List.of(owner, member, admin)) {
+            var recoveries = notificationController.my("ALERT", false, 50, request(recipient)).getData().stream()
+                .filter(n -> n.title().contains("指标已恢复")).toList();
+            assertEquals(1, recoveries.stream().filter(n -> n.content().contains(shared)).count());
+            assertEquals(recipient == owner ? 1 : 0,
+                recoveries.stream().filter(n -> n.content().contains(personal)).count());
+        }
     }
 
     @Test

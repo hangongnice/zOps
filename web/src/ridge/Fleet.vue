@@ -124,7 +124,7 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
     <button v-if="list.length" type="button" @click="clearFilters"><RIcon name="x" :size="14"/>清除筛选</button>
   </div>
   <div class="rz-sort-note" v-if="!short && sort.length"><span>{{sort.map(r=>({name:'主机名称',cpu:'CPU',mem:'内存',disk:'磁盘'}[r.column])+(r.asc?' ↑':' ↓')).join('　›　')}}</span><button @click="sort=[]">恢复默认排序</button></div>
-  <div ref="table" class="fleet-table">
+  <div ref="table" class="fleet-table" :role="short?'region':undefined" :aria-label="short?'主机监控列表':undefined">
   <div class="heading" :class="short?'rz-hrow':'fleet-row'">
    <button @click="order('name')" :class="{sorted:rank('name')}" :title="announce('name')" :aria-label="announce('name')">主机名称 <RIcon :name="symbol('name')" :size="12"/><sup v-if="rank('name')&&sort.length>1">{{rank('name')}}</sup></button>
    <span v-if="!short && ownership" class="owner-col">归属 / 负责人</span>
@@ -155,7 +155,7 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
      <path :d="paths.get(h.hostId)?.[i]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" vector-effect="non-scaling-stroke"/>
     </svg>
    </span>
-   <time :datetime="h.collectedAt||undefined" :title="h.collectedAt||'尚无采集记录'">{{when(h.collectedAt)}}<small v-if="!short && h.stale && h.collectedAt">数据过期</small></time>
+   <time :datetime="h.collectedAt||undefined" :title="h.collectedAt||'尚无采集记录'">{{when(h.collectedAt)}}<small v-if="h.stale && h.collectedAt" class="stale-label">数据过期</small></time>
    <div class="rz-actions fleet-actions" @click.stop>
     <template v-if="!short">
      <button v-if="canEdit?.(h.hostId)" type="button" class="edit-host" :aria-label="'编辑主机 '+h.name" title="编辑主机名称与连接信息" @click="emit('edit',h.hostId)">
@@ -165,7 +165,7 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
      <RouterLink v-if="canUse?.(h.hostId)" class="rz-ib" title="终端" :aria-label="h.name+' 终端'" :to="{name:'terminal',query:{host:h.hostId}}"><RIcon name="square-terminal" :size="16"/></RouterLink>
      <RouterLink v-if="canUse?.(h.hostId)" class="rz-ib" title="文件管理" :aria-label="h.name+' 文件管理'" :to="{name:'host-exec',query:{id:h.hostId}}"><RIcon name="folder-open" :size="16"/></RouterLink>
     </template>
-    <button class="rz-link" @click="detail(h.hostId)" title="主机详情" :aria-label="short?undefined:h.name+' 主机详情'"><span v-if="short">详情</span><RIcon name="chevron-right" :size="15"/></button>
+    <button class="rz-link" @click="detail(h.hostId)" title="主机详情" :aria-label="h.name+' 主机详情'"><span v-if="short">详情</span><RIcon name="chevron-right" :size="15"/></button>
    </div>
   </div>
   </div>

@@ -14,6 +14,8 @@ import com.aiops.ssh.SshExecutor.SshExecResult;
 import com.aiops.ssh.SshExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -65,6 +67,25 @@ class ExecCommandToolTest {
     private ExecCommandTool tool;
     private Host host;
     private ToolContext ctx;
+
+    @ParameterizedTest
+    @CsvSource({"0,true", "1,true", "0,false", "1,false"})
+    void approvedReceiptSurvivesAuditFailure(int code, boolean failAudit) {
+        String command = "systemctl restart nginx";
+        when(ssh.exec(eq(host), eq("pw"), eq(command), anyInt()))
+            .thenReturn(new SshExecResult(code, "output password=example-secret", "detail", 12, false, null));
+        if (failAudit) when(audit.recordForHost(eq(host), any(), eq(command), any(), eq(true),
+            any(), eq(code), any(), any(), eq(12L))).thenThrow(new IllegalStateException("storage"));
+        var result = tool.runApproved(cmd(command), ctx, "tester");
+        assertEquals(code, result.getExitCode());
+        assertTrue(result.getStdout().contains("output"));
+        assertFalse(result.getStdout().contains("example-secret"));
+        assertEquals("detail", result.getStderr());
+        assertNull(result.getErrorMessage());
+        assertEquals(failAudit, result.isAuditUnconfirmed());
+        verify(ssh).exec(eq(host), eq("pw"), eq(command), anyInt());
+        verify(audit).recordForHost(eq(host), any(), eq(command), any(), eq(true), any(), eq(code), any(), any(), eq(12L));
+    }
 
     @BeforeEach
     void setUp() {

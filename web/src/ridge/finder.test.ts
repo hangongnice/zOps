@@ -10,6 +10,24 @@ vi.mock('@/stores/host',()=>({useHostStore:()=>({
   loading:false,reload:async()=>{}
 })}))
 afterEach(()=>{vi.clearAllMocks();document.body.innerHTML=''})
+it('在截取前一百项前优先匹配完整主机名，同级保留原序', async()=>{
+ const items=Array.from({length:101},(_,i)=>({key:'service-'+i,title:'service '+i,icon:'server'}))
+ const w=mount(Finder,{attachTo:document.body,props:{items}})
+ try {
+  const dialog=document.querySelector('dialog')!
+  const input=dialog.querySelector('input')!
+  input.value='SERVICE'
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  await nextTick()
+  const rows=dialog.querySelectorAll('[role=option]')
+  expect(rows).toHaveLength(100)
+  expect(rows[0].textContent).toContain('local.invalid:2201')
+  expect(rows[1].textContent).toContain('service 0')
+  expect(dialog.querySelector('[role=status]')?.textContent).toContain('102')
+  input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true}))
+  expect(navigate).not.toHaveBeenCalled()
+ } finally {w.unmount()}
+})
 it('区分文件管理和主机条目，同地址主机可按端口检索并用回车打开',async()=>{
  const w=mount(Finder,{attachTo:document.body,props:{items:[{key:'host-exec',icon:'folder-open',title:'文件管理'}]}})
  const dialog=document.querySelector('dialog')!

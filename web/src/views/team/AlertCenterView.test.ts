@@ -2,6 +2,7 @@ import { useEdition } from '@/composables/useEdition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, inject, provide } from 'vue'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 
 const mocks = vi.hoisted(() => ({
   alertStats: vi.fn(),
@@ -92,6 +93,7 @@ const stubs = {
 
 function mountPage() {
   return mount(AlertCenterView, {
+    attachTo: document.body,
     global: { stubs, directives: { loading: {} } },
   })
 }
@@ -99,6 +101,7 @@ function mountPage() {
 beforeEach(() => {
   useEdition().setPlatformMode('enterprise')
   vi.clearAllMocks()
+  mocks.confirm.mockReset()
   mocks.getMe.mockResolvedValue({ code: 0, data: { admin: true } })
   mocks.alertStats.mockResolvedValue({
     code: 0,
@@ -191,13 +194,89 @@ describe('告警中心 · 统计错误与筛选名称', () => {
     wrapper.unmount()
   })
 
+  it('本页后组出现待处理 P0 时提供独立入口，不重排或改选，点击从第一页筛选', async () => {
+    const low = Array.from({length:6}, (_, i) => ({...alertRow(), id:i+1, ruleName:`规则 ${i+1}`, priority:'P2'}))
+    const urgent = {...alertRow(), id:7, hostId:10, hostName:'db-02', priority:'P0', level:'critical', ruleName:'磁盘紧急'}
+    mocks.alertStats.mockResolvedValue({code:0,data:{open:57,critical:3,ack:0,resolvedToday:0,matched:57}})
+    mocks.listAlerts.mockResolvedValueOnce({code:0,data:low})
+      .mockResolvedValueOnce({code:0,data:[...low,urgent]})
+      .mockResolvedValue({code:0,data:[urgent]})
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('.p0-filter').exists()).toBe(false)
+    await wrapper.get('button[aria-label="下一页"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.row-title').map(row => row.text())).toEqual([...low.map(row => row.ruleName),urgent.ruleName])
+    expect(wrapper.get('.alert-case h2').text()).toBe('规则 1')
+    const shortcut = wrapper.get('.queue-header .p0-filter')
+    expect(shortcut.text()).toBe('查看 P0')
+    expect(shortcut.attributes('aria-label')).toContain('待处理')
+    expect(wrapper.get('.tone-danger strong').text()).toBe('3')
+    await shortcut.trigger('click')
+    await flushPromises()
+    expect(mocks.listAlerts).toHaveBeenLastCalledWith({status:'open',level:'P0',page:0,limit:50})
+    expect(mocks.alertStats).toHaveBeenLastCalledWith({status:'open',level:'P0'})
+    expect(wrapper.find('.p0-filter').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('select[aria-label="按级别筛选告警"]').element)
+    wrapper.unmount()
+  })
+
+  it('全部状态下忽略已确认、已恢复的 P0 和普通严重告警，高优先级仍能细筛待处理 P0', async () => {
+    const urgent = {...alertRow(), priority:'P0', level:'critical'}
+    mocks.listAlerts.mockResolvedValue({code:0,data:[
+      {...urgent,status:'ack'}, {...urgent,id:2,status:'resolved'}, {...alertRow(),id:3,level:'critical'},
+    ]})
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('select[aria-label="按状态筛选告警"]').setValue('')
+    await flushPromises()
+    expect(wrapper.find('.p0-filter').exists()).toBe(false)
+    mocks.listAlerts.mockResolvedValue({code:0,data:[urgent]})
+    await wrapper.get('.alert-refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.p0-filter').exists()).toBe(true)
+    await wrapper.get('.tone-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.p0-filter').exists()).toBe(true)
+    await wrapper.get('.p0-filter').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.p0-filter').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['P0', 'P1', 'P2', 'P3'])('从 %s 一步查看全部高优先级待处理告警，不展示局部计数', async level => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('select[aria-label="按级别筛选告警"]').setValue(level)
+    await flushPromises()
+    expect(wrapper.get('.tone-danger').text()).toContain('P0 / P1')
+    expect(wrapper.find('.tone-danger strong').exists()).toBe(false)
+    await wrapper.get('.tone-danger').trigger('click')
+    await flushPromises()
+    expect(mocks.listAlerts).toHaveBeenLastCalledWith({status:'open',level:'critical',page:0,limit:50})
+    expect(mocks.alertStats).toHaveBeenLastCalledWith({status:'open',level:'critical'})
+    await wrapper.get('.tone-primary').trigger('click')
+    expect(mocks.listAlerts).toHaveBeenLastCalledWith({status:'open',level:undefined,page:0,limit:50})
+    wrapper.unmount()
+  })
+
   it('切换详情和返回队列时保留当前告警，记录移出筛选后回到队列', async () => {
+    mocks.confirm.mockImplementationOnce(ElMessageBox.confirm)
     const row = { ...alertRow(), canOperate: true }
     mocks.listAlerts.mockResolvedValue({ code: 0, data: [row, { ...row, id: 2, ruleName: '磁盘告警' }] })
     const wrapper = mountPage()
     await flushPromises()
+    const workspace = wrapper.get('.alert-workspace').element
+    workspace.scrollTop = 360
     await wrapper.findAll('.queue-row')[1]!.trigger('click')
     expect(wrapper.find('.reading-case').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('.case-panel').element)
+    workspace.scrollTop = 0
+    await wrapper.get('.case-panel').trigger('keydown.esc')
+    await flushPromises()
+    expect(workspace.scrollTop).toBe(360)
+    expect(document.activeElement).toBe(wrapper.findAll('.queue-row')[1]!.element)
+    await wrapper.findAll('.queue-row')[1]!.trigger('click')
     await wrapper.get('.queue-back').trigger('click')
     expect(wrapper.find('.reading-case').exists()).toBe(false)
     expect(wrapper.get('.queue-row[aria-pressed=true] .row-title').text()).toBe('磁盘告警')
@@ -206,8 +285,129 @@ describe('告警中心 · 统计错误与筛选名称', () => {
     mocks.listAlerts.mockResolvedValue({code:0,data:[row]})
     await wrapper.findAll('.case-actions button').find(b=>b.text()==='标记恢复')!.trigger('click')
     await flushPromises()
+    expect(mocks.resolveAlert).not.toHaveBeenCalled()
+    const box = document.querySelector<HTMLElement>('.el-message-box')!
+    expect(box.textContent).toContain('告警 #2')
+    expect(box.textContent).toContain('web-01')
+    expect(box.textContent).toContain('磁盘告警')
+    expect(box.textContent).toContain('仅更新告警状态')
+    box.querySelector<HTMLButtonElement>('.el-message-box__btns button:last-child')!.click()
+    await flushPromises()
     expect(mocks.resolveAlert).toHaveBeenCalledExactlyOnceWith(2)
     expect(wrapper.find('.reading-case').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('.queue-row').element)
+    wrapper.unmount()
+  })
+
+  it('确认期间刷新发现权限被收回时不下发恢复请求', async () => {
+    const row = {...alertRow(),canOperate:true}
+    mocks.listAlerts.mockResolvedValueOnce({code:0,data:[row]})
+      .mockResolvedValueOnce({code:0,data:[{...row,canOperate:false}]})
+    let confirm!: () => void
+    mocks.confirm.mockImplementationOnce(() => new Promise(resolve => { confirm = () => resolve('confirm') }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.resolve-action').trigger('click')
+    await wrapper.get('.alert-refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.resolve-action').exists()).toBe(false)
+    confirm()
+    await flushPromises()
+    expect(mocks.warning).toHaveBeenCalledOnce()
+    expect(mocks.resolveAlert).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('高优先级详情可从已选汇总返回列表，最后一条移出后回到状态筛选', async () => {
+    const row = {...alertRow(),canOperate:true,priority:'P0',level:'critical'}
+    mocks.listAlerts.mockResolvedValue({code:0,data:[row]})
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.tone-danger').trigger('click')
+    await flushPromises()
+    await wrapper.get('.queue-row').trigger('click')
+    await wrapper.get('.tone-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.reading-case').exists()).toBe(false)
+    expect(mocks.listAlerts).toHaveBeenCalledTimes(2)
+    await wrapper.get('.queue-row').trigger('click')
+    mocks.confirm.mockResolvedValueOnce('confirm')
+    mocks.resolveAlert.mockResolvedValueOnce({code:0})
+    mocks.listAlerts.mockResolvedValueOnce({code:0,data:[]})
+    await wrapper.get('.resolve-action').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('select[aria-label="按状态筛选告警"]').element)
+    expect(wrapper.get('.alerts-blank').text()).toContain('当前筛选条件下暂无告警')
+    wrapper.unmount()
+  })
+
+  it.each(['取消', '关闭'])('个人版已确认告警%s恢复框后零请求，保留所选详情', async action => {
+    useEdition().setPlatformMode('personal')
+    mocks.getMe.mockResolvedValue({ code: 0, data: { admin: false } })
+    mocks.listAlerts.mockResolvedValue({code:0,data:[{...alertRow(),status:'ack',canOperate:true}]})
+    mocks.confirm.mockImplementationOnce(ElMessageBox.confirm)
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('select[aria-label="按状态筛选告警"]').setValue('ack')
+    await flushPromises()
+    await wrapper.get('.queue-row').trigger('click')
+    await wrapper.get('.resolve-action').trigger('click')
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    const box = Array.from(document.querySelectorAll('.el-message-box')).at(-1)!
+    const selector = action === '取消' ? '.el-message-box__btns button' : '.el-message-box__headerbtn'
+    box.querySelector<HTMLButtonElement>(selector)!.click()
+    await flushPromises()
+    expect(mocks.resolveAlert).not.toHaveBeenCalled()
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(wrapper.get('.reading-case .case-state').text()).toBe('已确认')
+    expect(wrapper.get('.resolve-action').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('恢复等待确认及提交时均防重，失败保留上下文并允许重试', async () => {
+    const row = {...alertRow(),canOperate:true}
+    mocks.listAlerts.mockResolvedValue({code:0,data:[row,{...row,id:3,ruleName:'负载过高'}]})
+    let confirm!: () => void
+    let reject!: () => void
+    mocks.confirm.mockImplementationOnce(() => new Promise(resolve => { confirm = () => resolve('confirm') }))
+    mocks.resolveAlert.mockImplementationOnce(() => new Promise(resolve => { reject = () => resolve({code:403,message:'权限已变化'}) }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('.queue-row')[1]!.trigger('click')
+    const button = wrapper.get('.resolve-action')
+    await Promise.all([button.trigger('click'),button.trigger('click')])
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(mocks.resolveAlert).not.toHaveBeenCalled()
+    confirm()
+    await flushPromises()
+    await button.trigger('click')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(mocks.resolveAlert).toHaveBeenCalledExactlyOnceWith(3)
+    reject()
+    await flushPromises()
+    expect(mocks.error).toHaveBeenCalledWith('权限已变化')
+    expect(wrapper.get('.reading-case .alert-case h2').text()).toBe('负载过高')
+    expect(button.attributes('disabled')).toBeUndefined()
+    mocks.confirm.mockResolvedValueOnce('confirm')
+    mocks.resolveAlert.mockRejectedValueOnce(new Error('网络超时'))
+    await button.trigger('click')
+    await flushPromises()
+    expect(mocks.error).toHaveBeenLastCalledWith('网络超时')
+    expect(wrapper.get('.queue-row[aria-pressed=true] .row-title').text()).toBe('负载过高')
+    expect(mocks.listAlerts).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('只读和已恢复告警均无标记恢复入口', async () => {
+    mocks.listAlerts.mockResolvedValue({code:0,data:[{...alertRow(),canOperate:false},{...alertRow(),id:2,status:'resolved',canOperate:true}]})
+    const wrapper = mountPage()
+    await flushPromises()
+    for (const item of wrapper.findAll('.queue-row')) {
+      await item.trigger('click')
+      expect(wrapper.find('.resolve-action').exists()).toBe(false)
+    }
+    expect(mocks.resolveAlert).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -258,7 +458,8 @@ describe('告警中心 · 统计错误与筛选名称', () => {
     expect(wrapper.get('.alert-case h2').text()).toBe('磁盘不足')
     expect(wrapper.get('.reading').text()).toContain('98%')
     await wrapper.findAll('.case-actions button').find(b => b.text() === '确认')!.trigger('click')
-    expect(mocks.ackAlert).toHaveBeenCalledWith(2)
+    expect(mocks.ackAlert).toHaveBeenCalledExactlyOnceWith(2)
+    expect(mocks.confirm).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -299,7 +500,24 @@ describe('告警中心 · 统计错误与筛选名称', () => {
   })
 })
 
- it('个人普通用户可进入规则页，预置规则只读', async () => {
+it('规则读取失败后重试期间不展示空列表或零条', async () => {
+  let finish!: () => void
+  mocks.listAlertRules.mockResolvedValueOnce({ code: 500, message: '规则读取失败' })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({code:0,data:[]}) }))
+  const wrapper = mountPage()
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '告警规则')!.trigger('click')
+  await wrapper.get('.rule-list [role=alert] button').trigger('click')
+  expect(wrapper.get('.rule-list').text()).toContain('正在读取告警规则')
+  expect(wrapper.find('.rule-list .match-count').exists()).toBe(false)
+  expect(wrapper.find('.queue-empty').exists()).toBe(false)
+  finish()
+  await flushPromises()
+  expect(wrapper.get('.queue-empty').text()).toBe('尚未配置告警规则')
+  wrapper.unmount()
+})
+
+it('个人普通用户可进入规则页，预置规则只读', async () => {
   useEdition().setPlatformMode('personal')
   mocks.getMe.mockResolvedValue({ code: 0, data: { admin: false } })
   mocks.listAlertRules.mockResolvedValue({ code: 0, data: [

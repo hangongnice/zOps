@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
+  get: vi.fn(),
   details: vi.fn(), partitions: vi.fn(), route: { query: {} as Record<string, string> }, hosts: vi.fn(), history: vi.fn(), settings: vi.fn(),
   update: vi.fn(), clear: vi.fn(), export: vi.fn(), save: vi.fn(), confirm: vi.fn(), error: vi.fn(), success: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ useRoute: () => api.route }))
+vi.mock('@/api/http', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/http')>(), http: { get: api.get },
+}))
 vi.mock('@/api/host', () => ({ listHosts: api.hosts }))
 vi.mock('@/api/hostinfo', () => ({ getDisks: api.partitions, getHostStatusDetails: api.details, humanMemory: (kb: number) => `${(kb/1024/1024).toFixed(1)} GB` }))
 vi.mock('@/api/metric', () => ({ getMetricHistory: api.history, getMetricSettings: api.settings, updateMetricSettings: api.update, clearMetricHistory: api.clear, exportMetricHistory: api.export }))
@@ -88,6 +92,23 @@ describe('主机监控的请求与操作边界', () => {
     expect(wrapper.get('.history-chart h2').text()).toContain('CPU / 内存 / 磁盘')
     expect(wrapper.get('[aria-label="监控图表"]').findAll('button')).toHaveLength(4)
     expect(wrapper.get('.last-value').text()).toBe('17')
+    wrapper.unmount()
+  })
+
+  it('最近采样按时间倒序显示历史接口的磁盘使用率，区分零值与缺测', async () => {
+    const points = [10, 0, null].map((diskPct, i) => ({
+      t: `2026-11-16T00:00:${i}0Z`, diskPct, cpu: 17, mem: 20, load1: 0.1, rxRate: 1, txRate: 2,
+    }))
+    api.get.mockResolvedValueOnce({ code: 0, data: { ...series(1).data, points } })
+    const { getMetricHistory } = await vi.importActual<typeof import('@/api/metric')>('@/api/metric')
+    api.history.mockImplementationOnce(getMetricHistory)
+    const wrapper = page()
+    await flushPromises()
+    expect(api.get).toHaveBeenCalledWith('/hosts/1/metrics/history', expect.anything())
+    const rows = wrapper.findAll('.monitor-sample-card tbody tr')
+    expect(rows.map(row => [row.get('td').text(), row.get('td:nth-child(4)').text()])).toEqual([
+      [points[2]!.t, '—'], [points[1]!.t, '0.0%'], [points[0]!.t, '10.0%'],
+    ])
     wrapper.unmount()
   })
 

@@ -65,6 +65,19 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: POSIX file operations and SSH symlink handling
+        working-directory: server/src/test/python
+        run: |
+          python3 -B - <<'PY'
+          import unittest
+          tests = unittest.defaultTestLoader.loadTestsFromNames([
+              'test_secure_file_helper.SecureFileHelperTest',
+              'test_ssh_management.SshManagementTest.test_symlink_target_is_rejected',
+          ])
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 10:
+              raise SystemExit("Expected at least 10 passing POSIX tests with no skips")
+          PY
       - name: Migrations, coordination and quota on disposable services
         working-directory: server
         env:

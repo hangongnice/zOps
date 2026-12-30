@@ -131,6 +131,7 @@ public class AgentLoop {
     public interface ApprovalHandler {
         boolean request(String callId, Long hostId, String hostName,
                         String command, String reason, String purpose);
+        default boolean timedOut() { return false; }
         default String rejectionReason() { return null; }
     }
 

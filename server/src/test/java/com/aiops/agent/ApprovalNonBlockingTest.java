@@ -314,6 +314,7 @@ class ApprovalNonBlockingTest {
     void timeoutPath_treatedAsRejected() throws Exception {
         props.setMaxConcurrentRuns(1);
         props.setApprovalTimeoutSeconds(1); // 测试用 1 秒超时；生产默认 300 秒不变
+        AtomicBoolean timedOut = new AtomicBoolean();
         AtomicBoolean approvedResult = new AtomicBoolean(true);
         CountDownLatch done = new CountDownLatch(1);
         CountDownLatch approvalRequested = new CountDownLatch(1);
@@ -324,6 +325,7 @@ class ApprovalNonBlockingTest {
                 AgentLoop.ApprovalHandler approver = inv.getArgument(3);
                 approvalRequested.countDown();
                 approvedResult.set(approver.request("call-1", 1L, "h", "cmd", "r", "p"));
+                timedOut.set(approver.timedOut());
                 done.countDown();
                 return "已停止";
             });
@@ -333,6 +335,7 @@ class ApprovalNonBlockingTest {
 
         // 不调 approve，等超时 —— 应按拒绝处理（返回 false）
         assertTrue(done.await(10, TimeUnit.SECONDS), "审批应在超时后自动返回");
+        assertTrue(timedOut.get());
         assertFalse(approvedResult.get(), "超时应按拒绝处理（返回 false），与现状一致");
     }
 

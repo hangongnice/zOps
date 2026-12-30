@@ -51,6 +51,28 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AgentLoopTest {
 
+    @Test
+    void stoppedBatchOnlyDeduplicatesItsOwnReceipts() {
+        var calls = mapper.createArrayNode();
+        calls.addObject().put("id", "completed");
+        calls.addObject().put("id", "reused");
+        var request = new AgentLoop.Msg("assistant", "");
+        request.toolCallsJson = calls.toString();
+        var history = new ArrayList<>(List.of(AgentLoop.Msg.tool("reused", "old"),
+            request, AgentLoop.Msg.tool("completed", "ok")));
+        var events = new ArrayList<AgentEvent>();
+        ToolExecutionDispatcher.skipToolCalls(history, calls, 0, "已停止", events::add);
+        assertEquals(1, events.size());
+        assertTrue(((AgentEvent.ToolResult) events.getFirst()).isWithoutCall());
+        assertEquals(4, history.size());
+        assertEquals("reused", history.getLast().toolCallId);
+        assertTrue(history.getLast().content.contains("未执行"));
+        events.clear();
+        ToolExecutionDispatcher.skipToolCalls(new ArrayList<>(), calls, 0, "已停止", events::add, true);
+        assertFalse(((AgentEvent.ToolResult) events.getFirst()).isWithoutCall());
+        assertTrue(((AgentEvent.ToolResult) events.getLast()).isWithoutCall());
+    }
+
     @Mock LlmClient llm;
     @Mock LlmConfigService llmConfig;
     @Mock OpenAiCompatibleClient rawClient;
@@ -156,6 +178,54 @@ class AgentLoopTest {
         assertTrue(events.stream().anyMatch(AgentEvent.Failed.class::isInstance));
         assertFalse(events.stream().anyMatch(e -> e instanceof AgentEvent.ToolCall || e instanceof AgentEvent.ToolResult));
         verify(execTool, never()).run(any(), any());
+        verify(execTool, never()).runApproved(any(), any(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void missingAuditPreservesSingleReceiptAndStopsTheTurn(int code) {
+        when(rawClient.postStream(anyString(), any(), any(), any()))
+            .thenReturn(toolCall("audit", "systemctl restart nginx"));
+        when(execTool.run(any(), any())).thenReturn(new ExecCommandTool.Result(
+            true, false, "写操作", null, "", "", 0, null));
+        var result = new ExecCommandTool.Result(false, false, null, code, "output", "", 12, null) {
+            @Override public boolean isAuditUnconfirmed() { return true; }
+        };
+        when(execTool.runApproved(any(), any(), anyString())).thenReturn(result.asWrite());
+        List<AgentEvent> events = new ArrayList<>();
+        var history = historyWith("检查服务");
+        String answer = loop.run(history, new ToolContext("admin", 1L), events::add,
+            (id, host, name, cmd, reason, purpose) -> true);
+        assertTrue(answer.contains("审计未确认"));
+        assertEquals(1, events.stream().filter(AgentEvent.ToolResult.class::isInstance).count());
+        var receipt = firstEvent(events, AgentEvent.ToolResult.class);
+        assertEquals(code, receipt.getExitCode());
+        assertEquals(code == 0, receipt.isOk());
+        assertEquals("output", receipt.getStdout());
+        assertTrue(new tools.jackson.databind.ObjectMapper().valueToTree(receipt).path("auditUnconfirmed").asBoolean());
+        assertTrue(history.stream().anyMatch(m -> "tool".equals(m.role) && m.content.contains("审计未确认")));
+        verify(execTool).runApproved(any(), any(), anyString());
+        verify(rawClient).postStream(anyString(), any(), any(), any());
+    }
+
+    @Test
+    void approvalTimeoutIsNotAUserDecision() {
+        when(rawClient.postStream(anyString(), any(), any(), any()))
+            .thenReturn(toolCall("timeout", "systemctl restart nginx")).thenReturn(finalAnswer("结束"));
+        when(execTool.run(any(), any())).thenReturn(new ExecCommandTool.Result(
+            true, false, "写操作", null, "", "", 0, null));
+        AgentLoop.ApprovalHandler timeout = new AgentLoop.ApprovalHandler() {
+            public boolean request(String id, Long host, String name, String cmd, String reason, String purpose) {
+                return false;
+            }
+            public boolean timedOut() { return true; }
+        };
+        var history = historyWith("检查服务");
+        List<AgentEvent> events = new ArrayList<>();
+        loop.run(history, new ToolContext("admin", 1L), events::add, timeout);
+        assertTrue(firstEvent(events, AgentEvent.ToolResult.class).getErrorMessage().contains("审批超时"));
+        assertTrue(history.stream().anyMatch(m -> "tool".equals(m.role)
+            && m.content.contains("审批超时") && !m.content.contains("用户拒绝")));
         verify(execTool, never()).runApproved(any(), any(), anyString());
     }
 
@@ -366,6 +436,7 @@ class AgentLoopTest {
         verify(execTool, never()).runApproved(any(), any(), anyString());
         assertTrue(hasEvent(events, AgentEvent.Review.class),
             "自审结论应推给前端，让用户看见它为什么被拒");
+        assertTrue(firstEvent(events, AgentEvent.ToolResult.class).isWithoutCall());
         assertEquals("好的，这条我不执行", answer);
     }
 

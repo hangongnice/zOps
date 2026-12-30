@@ -144,7 +144,9 @@ class MetricCollectPolicyTest {
     @Test
     @DisplayName("关掉采集的主机不再产生样本，但历史仍按保留期清理")
     void disabledHostStopsCollectingButStillPrunes() {
-        givenSettings(false, 3, 10);
+        var configs = mock(com.aiops.repo.NoticeRepositories.SysConfigRepo.class);
+        service.setSettings(new MetricSettingsService(config, metricRepo, configs, 10000));
+        when(config.all()).thenReturn(java.util.Map.of("ops.metric_host.1", "{\"enabled\":false,\"retentionDays\":3}"));
 
         service.cleanupExpired();
 
@@ -154,9 +156,25 @@ class MetricCollectPolicyTest {
     }
 
     @Test
+    void corruptRetentionCannotShortenHistoryToTheSamplingDefault() {
+        var configs = mock(com.aiops.repo.NoticeRepositories.SysConfigRepo.class);
+        service.setSettings(new MetricSettingsService(config, metricRepo, configs, 10000));
+        Host other = new Host();
+        other.setId(2L);
+        when(hostRepo.findAll()).thenReturn(List.of(host, other));
+        when(config.all()).thenReturn(java.util.Map.of("ops.metric_host.1", "{bad",
+            "ops.metric_host.2", "{\"retentionDays\":3}"));
+        service.cleanupExpired();
+        var cutoff = org.mockito.ArgumentCaptor.forClass(Instant.class);
+        verify(metricRepo).deleteOlderThanBatch(cutoff.capture());
+        verify(metricRepo).deleteByHostIdOlderThanBatch(1L, cutoff.getValue());
+        verify(metricRepo).deleteByHostIdOlderThanBatch(2L, cutoff.getValue().plus(Duration.ofDays(27)));
+    }
+
+    @Test
     @DisplayName("保留期按每台主机的设置算，不是固定 7 天")
     void retentionUsesPerHostSetting() {
-        givenSettings(true, 3, 10);
+        when(settings.retentionForCleanup(List.of(1L))).thenReturn(java.util.Map.of(1L, 3));
         Instant before = Instant.now().minus(Duration.ofDays(3));
 
         service.cleanupExpired();
@@ -172,7 +190,7 @@ class MetricCollectPolicyTest {
     @Test
     @DisplayName("已删除主机的历史由最大保留期兜底清理")
     void deletedHostsHistoryPrunedByMaxRetention() {
-        givenSettings(true, 30, 10);
+        when(hostRepo.findAll()).thenReturn(List.of());
         Instant before = Instant.now().minus(Duration.ofDays(
             MetricSettingsService.MAX_RETENTION_DAYS));
 

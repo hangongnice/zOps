@@ -1,4 +1,4 @@
-import { hostOutcomes } from '@/utils/sessionHistory'
+import { hostOutcomes, markUnconfirmed, receiptTarget, sameTool } from '@/utils/sessionHistory'
 import type { Ref } from 'vue'
 import type { UsageStat } from '@/api/agent'
 import type { MsgPayload } from '@/utils/sessionHistory'
@@ -9,6 +9,9 @@ import { currentTurnReports, normalizeReportChoices, stripDuplicateReportChoices
 export interface DiagnoseEventCtx {
   msgs: Ref<Msg[]>
   findTool: (callId: string) => ToolMsg | null
+  admitTool: (p: {
+    callId: string; toolName: string; storedEventId?: number | string; command?: string; hostId?: number | null
+  }, result: boolean) => boolean
   push: (m: MsgPayload) => void
   pushFromStream: (m: MsgPayload) => void
   scrollToBottom: () => void
@@ -77,6 +80,7 @@ export function applyToolCall(
   p: {
     callId: string
     toolName: string
+    storedEventId?: number | string
     command: string
     purpose: string
     hostId: number | null
@@ -84,18 +88,21 @@ export function applyToolCall(
     pending?: boolean
   },
 ) {
+  if (!ctx.admitTool(p, false)) return
   // 同一条命令会收到两条 ToolCall：开跑前一条（pending，只读/写未判定）、
   // 跑完一条（真实判定）。按 callId 原地更新，不能新建卡片，否则一次执行两张卡。
   const existing = ctx.findTool(p.callId)
   const readOnly = p.pending ? undefined : p.readOnly
-  if (existing) {
+  const lateDecision = p.toolName === 'exec_command' && p.pending === false
+    && existing?.unconfirmed && existing.readOnly == null
+  if (existing && (!existing.done || lateDecision) && sameTool(existing, p.toolName, p.command, p.hostId)) {
     existing.readOnly = readOnly
     existing.hostId = p.hostId
     if (p.command) existing.command = p.command
     if (p.purpose) existing.purpose = p.purpose
     return
   }
-  ctx.pushFromStream({
+  ctx.push({
     kind: 'tool',
     callId: p.callId,
     name: p.toolName,
@@ -118,6 +125,9 @@ export function applyToolResult(
   p: {
     callId: string
     toolName: string
+    storedEventId?: number | string
+    withoutCall?: boolean
+    auditUnconfirmed?: boolean
     hostOutcomes?: unknown
     exitCode: number | null
     ok: boolean
@@ -127,9 +137,12 @@ export function applyToolResult(
     errorMessage: string | null
   },
 ) {
-  const t = ctx.findTool(p.callId)
+  if (p.withoutCall || !ctx.admitTool(p, true)) return
+  const t = receiptTarget(ctx.msgs.value, p.callId, p.toolName)
   if (t) {
     t.done = true
+    t.unconfirmed = false
+    t.auditUnconfirmed = p.auditUnconfirmed === true
     t.ok = p.ok
     t.exitCode = p.exitCode
     t.execMs = p.durationMs
@@ -308,6 +321,9 @@ export function applyFinal(
 }
 
 export function applyFailed(ctx: DiagnoseEventCtx, p: { message: string }) {
+  for (const message of ctx.msgs.value) {
+    if (message.kind === 'tool') markUnconfirmed(message)
+  }
   ctx.pushFromStream({ kind: 'error', text: p.message })
   ctx.running.value = false
   ctx.approval.reset()
@@ -320,6 +336,7 @@ export function applyCancelled(ctx: DiagnoseEventCtx, p: { message: string }) {
     if (message.kind === 'tool' && !message.done) {
       message.done = true
       message.cancelled = true
+      message.unconfirmed = true
       message.errorMessage = '任务已停止，未收到完整执行结果；已执行的操作不会自动回滚'
     } else if (message.kind === 'expert' && message.pending) {
       message.pending = false

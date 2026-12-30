@@ -98,6 +98,32 @@ public class MetricSettingsService {
         return result;
     }
 
+    Map<Long, Integer> retentionForCleanup(Collection<Long> hostIds) {
+        if (hostIds.isEmpty()) return Map.of();
+        var snapshot = config.all();
+        Map<Long, Integer> result = new LinkedHashMap<>();
+        for (Long id : hostIds) {
+            String key = keyOf(id);
+            result.put(id, snapshot.containsKey(key) ? cleanupDays(snapshot.get(key)) : DEFAULT_RETENTION_DAYS);
+        }
+        return result;
+    }
+
+    // 采集可降级到默认设置，删除历史时无法确认保留期则仅执行全局上限。
+    private static int cleanupDays(String raw) {
+        if (raw == null || raw.isBlank()) return MAX_RETENTION_DAYS;
+        try {
+            JsonNode days = MAPPER.readTree(raw).path("retentionDays");
+            if (days.isIntegralNumber() && days.canConvertToInt()) {
+                int value = days.asInt();
+                if (value >= MIN_RETENTION_DAYS && value <= MAX_RETENTION_DAYS) return value;
+            }
+        } catch (tools.jackson.core.JacksonException ignored) {
+            return MAX_RETENTION_DAYS;
+        }
+        return MAX_RETENTION_DAYS;
+    }
+
     private Settings parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return defaults();

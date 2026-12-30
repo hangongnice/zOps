@@ -88,7 +88,8 @@ defineExpose({ openPicker })
       type="button"
       class="host-tag"
       :class="{ all: allHosts }"
-      :title="title"
+      :title="current && !allHosts && groupId == null ? label + ' · ' + title : title"
+      aria-haspopup="menu"
       :aria-label="`选择任务目标，当前为${label}`"
       :aria-expanded="open"
       @click="toggle()"
@@ -102,7 +103,12 @@ defineExpose({ openPicker })
     </button>
 
     <Teleport to="body">
-      <div v-if="open" ref="panelRef" class="tm pop-in" role="menu" :style="panelStyle">
+      <div v-if="open" ref="panelRef" class="tm pop-in" role="menu" aria-label="选择任务目标" :style="panelStyle">
+        <div v-if="current || allHosts || groupId != null" class="tm-current" role="presentation">
+          <span>当前目标</span>
+          <strong>{{ label }}</strong>
+          <span v-if="current && !allHosts && groupId == null" class="mono">{{ title }}</span>
+        </div>
         <button
           type="button"
           role="menuitem"
@@ -140,8 +146,9 @@ defineExpose({ openPicker })
           :key="h.id"
           type="button"
           role="menuitem"
-          class="tm-item"
-          :class="{ on: !allHosts && hostId === h.id }"
+          class="tm-item tm-host"
+          :class="{ on: !allHosts && groupId == null && hostId === h.id }"
+          :aria-current="!allHosts && groupId == null && hostId === h.id ? 'true' : undefined"
           @click="pick(h.id)"
         >
           <span class="tm-name">{{ h.name }}</span>
@@ -215,7 +222,7 @@ defineExpose({ openPicker })
   position: fixed;
   z-index: 1200;
   min-width: 220px;
-  max-width: 320px;
+  width: 340px;
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -224,6 +231,17 @@ defineExpose({ openPicker })
   text-align: left;
 }
 
+.tm-current {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.tm-current strong { color:var(--text); font-size:var(--fs-sm); }
 .tm-item {
   display: flex;
   align-items: baseline;
@@ -240,6 +258,17 @@ defineExpose({ openPicker })
   cursor: pointer;
 }
 
+.tm-host {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 2px;
+}
+.tm-host .tm-name, .tm-host .mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tm-item .mono { color:var(--text-muted); }
+.tm-item:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .tm-item:hover {
   background: var(--bg-hover);
 }

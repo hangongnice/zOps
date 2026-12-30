@@ -135,10 +135,26 @@ function onHostScroll() {
   if (typeof requestAnimationFrame === 'function') hostScrollFrame = requestAnimationFrame(update)
   else update()
 }
-watch(filteredHosts, () => {
+watch([keyword, envFilter, stateFilter, groupFilter, scopeKey], () => {
   hostScrollTop.value = 0
   if (directory.value) directory.value.scrollTop = 0
 }, { flush: 'sync' })
+// 刷新前后用首个可见主机定位，保留行内滚动偏移。
+watch(filteredHosts, async (rows, previous) => {
+  const el = directory.value
+  if (!el?.scrollTop || !rows.length) return
+  const top = el.scrollTop
+  const height = el.querySelector<HTMLElement>('.directory-entry')?.offsetHeight || hostRowHeight.value
+  const index = Math.floor(top / height)
+  const anchor = previous[index]?.id
+  if (rows[index]?.id === anchor) return
+  const next = rows.findIndex(row => row.id === anchor)
+  const target = next < 0 ? Math.min(index, rows.length - 1) : next
+  await nextTick()
+  if (directory.value !== el || filteredHosts.value !== rows) return
+  el.scrollTop = target * height + top % height
+  hostScrollTop.value = el.scrollTop
+})
 watch([directory, virtualHosts], ([el, enabled], _, onCleanup) => {
   if (!el || !enabled) return
   const workspace = el.closest('.host-workspace') as HTMLElement
@@ -686,6 +702,12 @@ watch(scopeKey, () => {
         <div class="host-context">
           <HostManagementTabs />
           <TeamScopeTabs :scope="scope" :count="hosts.length" @change="selectScope"/>
+          <select v-if="!personal" class="compact-scope" aria-label="按资源归属筛选" :value="scope"
+            @change="selectScope(($event.target as HTMLSelectElement).value as typeof scope)">
+            <option value="all">全部可见</option>
+            <option value="team" :disabled="activeTeamId == null">{{ activeTeamId == null ? '请先选择团队' : '当前团队' }}</option>
+            <option value="private">个人资源</option>
+          </select>
         </div>
       </template>
     </ResourceHeading>
@@ -978,6 +1000,7 @@ watch(scopeKey, () => {
 .host-context :deep(.resource-scope) { gap:2px; padding-block:4px; }
 .host-context :deep(.resource-scope button) { padding-inline:10px; }
 .host-context :deep(.resource-scope span) { margin:0 0 0 7px; }
+.compact-scope { display:none; }
 .host-views { background:var(--bg-inset); border-radius:10px; padding:3px; gap:2px; margin-right:5px; }
 .host-views button { justify-content:center; cursor:pointer; border:0; background:none; border-radius:8px; padding:0 11px; height:31px; gap:6px; font-size:13px; white-space:nowrap; color:var(--text-muted); }
 .host-views button[aria-pressed=true] { color:var(--accent); font-weight:600; background:var(--bg-card); box-shadow:0 1px 3px #13244618; }
@@ -1114,9 +1137,12 @@ code { font-family:var(--font-mono); }
   .host-workspace :deep(.resource-actions .wall-link) { width:36px; padding-inline:0; justify-content:center; }
 }
 @container host-list (max-width: 680px) {
-  .host-context { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
-  .host-workspace .host-context :deep(.p-tabs) { border-bottom:1px solid var(--border); }
-  .host-context :deep(.resource-scope span) { margin-left:auto; }
+  .host-context { gap:6px; }
+  .host-context :deep(.resource-scope) { display:none; }
+  .compact-scope {
+    display:block; max-width:106px; min-height:36px; font-size:13px; padding-inline:8px 24px;
+    background-color:var(--bg-card); border:1px solid var(--border); border-radius:8px; color:var(--text);
+  }
   .host-workspace :deep(.resource-heading .resource-head-row) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; }
   .host-workspace :deep(.resource-heading .resource-head-row .resource-actions) { display:contents; }
   .host-workspace :deep(.resource-identity) { grid-area:1/1; }

@@ -11,12 +11,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [file: File | null] }>()
 const dragOver = ref(false)
+const dropError = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
 function pick(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (file && !props.busy) emit('select', file)
+  if (file && !props.busy) {
+    dropError.value = ''
+    emit('select', file)
+  }
   input.value = ''
 }
 function clearPickedFile() {
@@ -27,8 +31,14 @@ function triggerFileBrowse() {
 }
 function onDropFile(event: DragEvent) {
   dragOver.value = false
-  const file = event.dataTransfer?.files[0]
-  if (file && !props.busy) emit('select', file)
+  if (props.busy) return
+  const files = event.dataTransfer?.files
+  if (files?.length !== 1) {
+    dropError.value = files?.length ? '一次只能选择一个业务包，请重新拖入单个文件。' : '未读取到文件，请点击选择业务包。'
+    return
+  }
+  dropError.value = ''
+  emit('select', files[0])
 }
 </script>
 
@@ -53,7 +63,7 @@ function onDropFile(event: DragEvent) {
     @click="triggerFileBrowse"
     @keydown.enter.prevent="triggerFileBrowse"
     @keydown.space.prevent="triggerFileBrowse"
-    @dragover.prevent="dragOver = true"
+    @dragover.prevent="dragOver = !busy"
     @dragleave.prevent="dragOver = false"
     @drop.prevent="onDropFile"
   >
@@ -64,8 +74,9 @@ function onDropFile(event: DragEvent) {
         <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
       </svg>
     </div>
-    <p class="rel-dropzone-title">点击选择文件，或将业务包拖拽到此处</p>
+    <p class="rel-dropzone-title">{{ dragOver ? '松开以选择一个业务包' : '点击选择文件，或将业务包拖拽到此处' }}</p>
     <p class="rel-dropzone-sub">{{ rule }}</p>
+    <p v-if="dropError" class="rel-drop-error" role="alert">{{ dropError }}</p>
   </div>
 
   <div v-else class="rel-picked-file">
@@ -94,6 +105,7 @@ function onDropFile(event: DragEvent) {
 </template>
 
 <style scoped>
+.rel-drop-error { color:var(--danger); margin:6px 0 0; font-size:var(--fs-sm); }
 /* 拖拽上传区 */
 .rel-sr-input {
   position: absolute;

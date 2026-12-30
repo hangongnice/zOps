@@ -25,6 +25,7 @@ import java.util.Map;
 public class ExecCommandTool implements AgentTool {
     private static final Logger log = LoggerFactory.getLogger(ExecCommandTool.class);
     public static final String NAME = "exec_command";
+    public static final String AUDIT_WARNING = "命令已返回，但审计未确认。请先核对远端状态，避免重复执行。";
 
     /** 未指定 timeoutSeconds 时使用的默认超时（秒）。 */
     static final int DEFAULT_TIMEOUT_SECONDS = 20;
@@ -149,6 +150,8 @@ public class ExecCommandTool implements AgentTool {
         private final String errorMessage;
         /** 是否属于「修改系统」。非 final：由执行点在真正执行后标记。 */
         private boolean write;
+        @Getter
+        private boolean auditUnconfirmed;
 
         public Result(boolean needsApproval, boolean hardBlocked, String reason,
                       Integer exitCode, String stdout, String stderr,
@@ -186,7 +189,7 @@ public class ExecCommandTool implements AgentTool {
     @Override
     public String execute(Map<String, Object> args, ToolContext ctx) {
         Result r = run(args, ctx);
-        return render(r);
+        return (r.isAuditUnconfirmed() ? AUDIT_WARNING + "\n" : "") + render(r);
     }
 
     public Result run(Map<String, Object> args, ToolContext ctx) {
@@ -325,8 +328,7 @@ public class ExecCommandTool implements AgentTool {
                 ? ("全自动完全放行（已启用文件版本保护，跳过自审与审批）" + (purpose == null ? "" : " · 目的：" + purpose))
                 : ("全自动模式，未审批直接执行" + (purpose == null ? "" : " · 目的：" + purpose));
 
-        audit.recordForHost(host, ctx.operator(), command, ctx.auditSource(),
-            true, note, res.exitCode(), res.stdout(), res.stderr(), res.durationMs());
+        Result executed = recordExecution(host, ctx, command, note, res);
 
         if (notices != null && mode == PermissionMode.FULL_AUTO && !configService.personalMode()
             && decision.getLevel() == GuardDecision.Level.DANGEROUS) {
@@ -341,8 +343,6 @@ public class ExecCommandTool implements AgentTool {
             }
         }
 
-        Result executed = new Result(false, false, null, res.exitCode(), res.stdout(), res.stderr(),
-            res.durationMs(), res.errorMessage());
         // 只读命令不改机器状态；写操作会，调用方据此决定是否作废此前的观察
         return decision.allowed() ? executed : executed.asWrite();
     }
@@ -422,19 +422,28 @@ public class ExecCommandTool implements AgentTool {
             return new Result(false, true, "文件版本保护失败：" + e.getMessage(), null, "", "", 0, e.getMessage());
         }
 
-        audit.recordForHost(host, ctx.operator(), command, ctx.auditSource(),
-            true,
+        Result executed = recordExecution(host, ctx, command,
             "人工审批通过（审批人 " + approvedBy + "）"
                 + (purpose == null ? "" : " · 目的：" + purpose)
-                + (decision.allowed() ? "" : " · 护栏曾拦截：" + decision.getReason()),
-            res.exitCode(), res.stdout(), res.stderr(), res.durationMs());
+                + (decision.allowed() ? "" : " · 护栏曾拦截：" + decision.getReason()), res);
 
         log.warn("审批通过后执行写操作（主机 {}，审批人 {}）", hostId, approvedBy);
 
-        Result executed = new Result(false, false, null, res.exitCode(), res.stdout(), res.stderr(),
-            res.durationMs(), res.errorMessage());
         // 只读命令不改机器状态；写操作会，调用方据此决定是否作废此前的观察
         return decision.allowed() ? executed : executed.asWrite();
+    }
+
+    private Result recordExecution(Host host, ToolContext ctx, String command, String note, SshExecResult res) {
+        Result executed = new Result(false, false, null, res.exitCode(), res.stdout(), res.stderr(),
+            res.durationMs(), res.errorMessage());
+        try {
+            audit.recordForHost(host, ctx.operator(), command, ctx.auditSource(), true, note,
+                res.exitCode(), res.stdout(), res.stderr(), res.durationMs());
+        } catch (RuntimeException ex) {
+            executed.auditUnconfirmed = true;
+            log.error("AI 命令已返回，审计未确认，主机 {}，异常类型 {}", host.getId(), ex.getClass().getSimpleName());
+        }
+        return executed;
     }
 
     private SshExecResult protectedExec(Host host, String password, String command, int timeout,

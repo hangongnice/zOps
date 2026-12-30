@@ -13,6 +13,8 @@ import com.aiops.ssh.SshReadGate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -93,6 +95,41 @@ class MetricCollectAuditTest {
         lenient().when(hostService.decryptPassword(any(Host.class))).thenReturn("pw");
         lenient().when(metricRepo.save(any(HostMetric.class)))
             .thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", "@@CPU1\n@@MEM\n@@LOAD\ninvalid", "@@CPUMODEL\nmodel\n@@CPUCORES\n4"})
+    void emptySuccessfulOutputIsNotAnObservation(String output) {
+        when(ssh.exec(any(), anyString(), anyString(), anyInt()))
+            .thenReturn(new SshExecutor.SshExecResult(0, output, "", 10, false, null));
+        assertNull(service.collectNow(HOST_ID, "alice"));
+        verify(metricRepo, never()).save(any());
+        verify(alertEngine, never()).evaluate(any(), any());
+        verify(audit).recordForHost(eq(host), eq("alice"), eq("主机指标采集"),
+            eq(CommandAudit.SOURCE_HOSTINFO), eq(false), eq("未采集到指标"),
+            isNull(), isNull(), isNull(), anyLong());
+    }
+
+    @Test
+    void networkCountersAloneAreAnObservationEvenAtZero() {
+        when(ssh.exec(any(), anyString(), anyString(), anyInt()))
+            .thenReturn(new SshExecutor.SshExecResult(0, "@@NET\neth0: 0 0 0 0 0 0 0 0 0 0", "", 10, false, null));
+        HostMetric saved = service.collectNow(HOST_ID, "alice");
+        assertEquals(0L, saved.getNetRxBytes());
+        assertEquals(0L, saved.getNetTxBytes());
+        assertNull(saved.getLoad1());
+        verify(metricRepo).save(saved);
+    }
+
+    @Test
+    void zeroLoadAloneIsAnObservation() {
+        when(ssh.exec(any(), anyString(), anyString(), anyInt()))
+            .thenReturn(new SshExecutor.SshExecResult(0, "@@LOAD\n0.00", "", 10, false, null));
+        HostMetric saved = service.collectNow(HOST_ID, "alice");
+        assertEquals(0.0, saved.getLoad1());
+        assertNull(saved.getCpuPct());
+        verify(metricRepo).save(saved);
+        verify(alertEngine).evaluate(host, saved);
     }
 
     @Test

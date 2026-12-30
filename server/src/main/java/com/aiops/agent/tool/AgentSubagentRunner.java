@@ -47,16 +47,19 @@ public class AgentSubagentRunner implements SubagentRunner {
         if (approver != null) {
             AgentLoop.ApprovalHandler delegate = approver;
             approver = new AgentLoop.ApprovalHandler() {
+                private boolean timedOut;
                 private String rejected;
                 public boolean request(String callId, Long hostId, String hostName, String command, String reason, String purpose) {
                     String why = (purpose == null || purpose.isBlank() ? "" : purpose + "，") + "子代理「" + role + "」";
                     // 同一轮的子代理共享父审批器，其他会话不在此锁上等待。
                     synchronized (delegate) {
                         boolean approved = delegate.request(callId, hostId, hostName, command, reason, why);
+                        timedOut = delegate.timedOut();
                         rejected = approved ? null : delegate.rejectionReason();
                         return approved;
                     }
                 }
+                public boolean timedOut() { return timedOut; }
                 public String rejectionReason() { return rejected; }
             };
         }

@@ -4,15 +4,15 @@ import { panelStyleOf, useAnchoredDialog } from '@/composables/useAnchoredDialog
 import { toolOutcome, toolOutcomeLabels as labels, type ToolMsg } from '@/composables/diagnoseTypes'
 
 defineProps<{ steps: ToolMsg[] }>()
-const emit = defineEmits<{ locate: [callId: string] }>()
+const emit = defineEmits<{ locate: [messageId: string] }>()
 const anchor = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const { open, toggle, position } = useAnchoredDialog(anchor, panel)
 const style = computed(() => panelStyleOf(position))
 
-function locate(callId: string) {
+function locate(messageId: string) {
   open.value = false
-  emit('locate', callId)
+  emit('locate', messageId)
 }
 </script>
 
@@ -24,7 +24,7 @@ function locate(callId: string) {
     </button>
     <Teleport to="body">
       <div v-if="open" ref="panel" class="records" role="menu" aria-label="定位执行步骤" :style="style">
-        <button v-for="(step, i) in steps" :key="step.callId" type="button" role="menuitem" @click="locate(step.callId)">
+        <button v-for="(step, i) in steps" :key="step.id" type="button" role="menuitem" @click="locate(step.id)">
           <span class="index">{{ i + 1 }}</span>
           <span class="purpose">{{ step.purpose || step.command || step.name }}</span>
           <span class="outcome" :class="toolOutcome(step)">{{ labels[toolOutcome(step)] }}</span>

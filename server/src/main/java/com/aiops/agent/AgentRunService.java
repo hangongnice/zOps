@@ -1462,6 +1462,7 @@ public class AgentRunService {
         private final AtomicBoolean holdsPermit;
         private final AtomicBoolean cancelled;
         private final ApprovalNotifier notifier;
+        private boolean timedOut;
         private String rejectionReason;
 
         RunApprovalHandler(Long sessionId, AtomicBoolean holdsPermit, AtomicBoolean cancelled, ApprovalNotifier notifier) {
@@ -1474,10 +1475,12 @@ public class AgentRunService {
         public boolean request(String callId, Long hostId, String hostName,
                                String command, String reason, String purpose) {
             ApprovalResolution result = awaitApproval(this, callId, hostId, hostName, command, reason, purpose);
+            timedOut = result.outcome() == ApprovalOutcome.TIMED_OUT;
             rejectionReason = result.reason();
             return result.outcome() == ApprovalOutcome.APPROVED;
         }
 
+        public boolean timedOut() { return timedOut; }
         public String rejectionReason() { return rejectionReason; }
     }
 

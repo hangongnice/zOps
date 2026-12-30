@@ -9,6 +9,16 @@ vi.mock('@/api/http', () => ({
 const at = (s: number) => new Date(1700000000000 + s * 1000).toISOString()
 const live = [0, 12, 74, 86].map(s => ({at: at(s), cpu: s, mem: 45, hosts: 3}))
 
+it('按实际采样覆盖标记部分主机缺测，用不同线型区分指标，保留零值', async()=>{
+  const t=mount(Trend,{props:{refresh:0,live:live.map(p=>({...p,disk:0})),current:true,total:5}})
+  expect(t.get('.sample-coverage.partial').text()).toBe('3 / 5 台采样')
+  expect(t.get('.rz-leg').text()).toContain('0.0%')
+  expect(new Set(t.findAll('polyline').map(line=>line.attributes('stroke-dasharray'))).size).toBe(3)
+  await t.setProps({total:3})
+  expect(t.find('.sample-coverage.partial').exists()).toBe(false)
+  t.unmount()
+})
+
 it('实时模式按采集间隔断线，失去新鲜度时移除实时标记', async () => {
   const t = mount(Trend, {props: {refresh: 0, live, current: true}})
   expect(t.findAll('polyline')).toHaveLength(4)

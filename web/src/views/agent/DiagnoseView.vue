@@ -17,7 +17,8 @@ import { onAuthRevoked } from '@/stores/auth'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from '@/plugins/element-plus'
 import { listHosts, type Host } from '@/api/host'
-import type { MsgPayload } from '@/utils/sessionHistory'
+import { markUnconfirmed, sameTool, type MsgPayload, type StoredEvent } from '@/utils/sessionHistory'
+import { routeId, type EntityId } from '@/utils/entityId'
 import DiagnoseTopBar from '@/components/diagnose/DiagnoseTopBar.vue'
 import { useDiagnoseLock } from '@/composables/useDiagnoseLock'
 import { useEdition } from '@/composables/useEdition'
@@ -832,13 +833,28 @@ function pushStreamText(kind: 'ai' | 'think', text: string) {
   })
 }
 
+const storedToolEvents = new Set<EntityId>()
+const legacyCompleted = new Set<string>()
+let legacyReplayHinted = false
+
 /**
  * 整体替换消息列表（切会话、清空重来都走这里）。
  *
  * <p>替换前先同步落下旧会话的流式文字并取消待执行帧；
  * 避免下一帧把旧内容推进新会话。
  */
-function replaceMessages(next: Msg[]) {
+function replaceMessages(next: Msg[], events: StoredEvent[] = []) {
+  storedToolEvents.clear()
+  legacyCompleted.clear()
+  legacyReplayHinted = false
+  for (const event of events) {
+    if (event.type !== 'ToolCall' && event.type !== 'ToolResult') continue
+    const id = routeId(event.id)
+    if (id != null) storedToolEvents.add(id)
+  }
+  for (const msg of next) {
+    if (msg.kind === 'tool' && msg.done) legacyCompleted.add(msg.callId)
+  }
   flushStreamText()
   historyExpanded.value = false
   moreScenarios.value = false
@@ -851,13 +867,15 @@ function replaceMessages(next: Msg[]) {
 function findTool(callId: string) {
   for (let i = msgs.value.length - 1; i >= 0; i--) {
     const m = msgs.value[i]
+    if (m.kind === 'me' && !m.queued) break
     if (m.kind === 'tool' && m.callId === callId) return m
   }
   return null
 }
 
 const executionSteps = computed(() => msgs.value.filter((m): m is ToolMsg => m.kind === 'tool'))
-const toolRefs = computed(() => executionSteps.value.map(m => ({ callId: m.callId, command: m.command, hostId: m.hostId })))
+// 模型的调用编号可跨轮重复，页面内定位用消息实例 ID。
+const toolRefs = computed(() => executionSteps.value.map(m => ({ callId: m.id, command: m.command, hostId: m.hostId })))
 
 /** 倒计时只挂在最新一张结论卡上，历史结论不跟着闪。 */
 const lastReportIndex = computed(() => {
@@ -872,7 +890,7 @@ const coverage = computed(() =>
 )
 
 const hasReport = computed(() => lastReportIndex.value >= 0)
-const flashCallId = ref<string | null>(null)
+const flashMessageId = ref<string | null>(null)
 
 async function locateReport() {
   if (latestReportAnchorIndex.value < historyStart.value) historyExpanded.value = true
@@ -884,14 +902,14 @@ async function locateReport() {
 }
 
 /** 从结论证据点回原始命令：滚动到工具卡并短暂高亮。 */
-async function locateTool(callId: string) {
-  const index = msgs.value.findIndex(m => m.kind === 'tool' && m.callId === callId)
+async function locateTool(messageId: string) {
+  const index = msgs.value.findIndex(m => m.kind === 'tool' && m.id === messageId)
   if (index >= 0 && index < historyStart.value) historyExpanded.value = true
   if (!showProcess.value) {
     setDisplayMode('standard')
   }
   await nextTick()
-  const el = chatBox.value?.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`)
+  const el = chatBox.value?.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(messageId)}"]`)
   if (!el) {
     ElMessage.info('该命令在当前展示级别下未展开')
     return
@@ -900,10 +918,10 @@ async function locateTool(callId: string) {
   if (output) output.open = true
   el.focus({ preventScroll: true })
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  flashCallId.value = callId
+  flashMessageId.value = messageId
   setTimeout(() => {
-    if (flashCallId.value === callId) {
-      flashCallId.value = null
+    if (flashMessageId.value === messageId) {
+      flashMessageId.value = null
     }
   }, 1600)
 }
@@ -1157,6 +1175,29 @@ watch(sessionId, () => reviewRisks.clear())
 const eventCtx: DiagnoseEventCtx = {
   msgs,
   findTool,
+  admitTool(p, result) {
+    // SSE 序号与数据库主键无关，不能用历史最大 ID 截断在途事件。
+    const id = routeId(p.storedEventId)
+    if (id != null) {
+      if (storedToolEvents.has(id)) return false
+      storedToolEvents.add(id)
+      return true
+    }
+    if (stream.isReplaying()) return false
+    if (!stream.isCatchUp() || !legacyCompleted.has(p.callId)) return true
+    // 旧服务端的同号补发可能指向已结束的调用，不能把旧结果写进等待中的卡。
+    if (!result) {
+      return !executionSteps.value.some(tool => tool.callId === p.callId && tool.done
+        && sameTool(tool, p.toolName, p.command || '', p.hostId))
+    }
+    const tool = findTool(p.callId)
+    if (tool && !tool.done && tool.name === p.toolName) markUnconfirmed(tool)
+    else if (!legacyReplayHinted && !tool?.unconfirmed) {
+      legacyReplayHinted = true
+      push({ kind: 'sys', text: '补发记录缺少事件编号，无法区分同号调用。历史结果已保留，请核对远端状态。' })
+    }
+    return false
+  },
   push,
   pushFromStream,
   scrollToBottom,
@@ -1266,12 +1307,14 @@ function wireStream(source: EventSource, id: number) {
     if (!stream.isCurrent(source, id)) return
     flushStreamText()
     textSlot = null
+    legacyCompleted.clear()
     stream.endReplay()
     if (running.value) void approval.recover()
   })
 
   on<{
     callId: string
+    storedEventId?: EntityId
     toolName: string
     command: string
     purpose: string
@@ -1282,6 +1325,8 @@ function wireStream(source: EventSource, id: number) {
 
   on<{
     callId: string
+    storedEventId?: EntityId
+    withoutCall?: boolean
     toolName: string
     exitCode: number | null
     ok: boolean
@@ -2516,7 +2561,7 @@ const railHidden = ref(false)
               </div>
 
               <div v-else-if="m.kind === 'tool' && showProcess" class="turn tool-turn">
-                <DiagnoseToolCard :tool="m" :detailed="isDetailed" :flash="flashCallId === m.callId" />
+                <DiagnoseToolCard :tool="m" :data-step-id="m.id" :detailed="isDetailed" :flash="flashMessageId === m.id" />
               </div>
 
               <div v-else-if="m.kind === 'subagent' && showProcess" class="turn">

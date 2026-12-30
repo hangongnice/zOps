@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { shallowReactive } from 'vue'
 import { useEdition } from '@/composables/useEdition'
 import { useActiveTeam } from '@/composables/useActiveTeam'
 import { takeResourceChat } from '@/utils/resourceChat'
@@ -30,11 +31,12 @@ vi.mock('@/api/team', () => ({
   getDefaultTeam: () => mocks.defaultTeam(),
 }))
 vi.mock('@/api/user', () => ({ getMe: () => mocks.me() }))
-vi.mock('@/stores/host', () => ({ useHostStore: () => ({
+vi.mock('@/stores/host', () => ({ useHostStore: vi.fn(() => ({
   hosts: mocks.hosts, loading: false, reload: mocks.reload, create: mocks.create, update: mocks.update, remove: vi.fn(),
-}) }))
+})) }))
 
 import HostListView from '@/views/host/HostListView.vue'
+import { useHostStore } from '@/stores/host'
 
 const stubs = {
   ElRadioGroup, ElRadioButton, ElCheckbox,
@@ -344,6 +346,26 @@ function fleet(count: number) {
     createdBy: 'tester', status: 'online',
   } as Host)))
 }
+it('刷新保留首个可见主机与行内偏移，主动筛选回顶', async () => {
+  fleet(120)
+  const store = shallowReactive(useHostStore())
+  vi.mocked(useHostStore).mockReturnValueOnce(store)
+  const w = mount(HostListView, {global:{stubs,directives:{loading:{}}}})
+  try {
+    await flushPromises()
+    const list = w.get('.directory').element as HTMLElement
+    Object.defineProperty(list.querySelector('.directory-entry'), 'offsetHeight', { value: 60, configurable: true })
+    list.scrollTop = 605
+    store.hosts = mocks.hosts.map(h=>({...h}))
+    await flushPromises()
+    expect(list.scrollTop).toBe(605)
+    store.hosts = mocks.hosts.slice(1)
+    await flushPromises()
+    expect(list.scrollTop).toBe(545)
+    await w.get('input[aria-label="搜索主机"]').setValue('fleet-12')
+    expect(list.scrollTop).toBe(0)
+  } finally {w.unmount()}
+})
 it('120 台主机仅挂载滚动窗口，滚动合帧、选择和筛选保持有效', async () => {
   fleet(120)
   const w = mount(HostListView, { global: { stubs, directives: { loading: {} } } })

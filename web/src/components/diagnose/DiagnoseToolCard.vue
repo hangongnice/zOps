@@ -9,6 +9,8 @@ export interface ToolCardData {
   purpose?: string
   done: boolean
   cancelled?: boolean
+  unconfirmed?: boolean
+  auditUnconfirmed?: boolean
   ok?: boolean
   exitCode?: number | null
   execMs?: number
@@ -43,7 +45,8 @@ const hosts = computed(() => props.tool.hostOutcomes || [])
 const good = computed(() => hosts.value.filter(h => h.status === 'ok').length)
 const labels = { ok: '成功', failed: '失败', skipped: '未执行', unknown: '未返回' }
 const outputOpen = computed(() => Boolean(props.detailed || (props.tool.done && failed.value && !hosts.value.length)))
-const status = computed(() => props.tool.cancelled ? '已停止' : !props.tool.done ? '执行中…' : failed.value ? '执行失败' :
+const status = computed(() => props.tool.cancelled ? '已停止' : !props.tool.done ? '执行中…' :
+  props.tool.unconfirmed ? '结果待核对' : failed.value ? '执行失败' :
   outcome.value === 'success' ? '执行完成' : '已返回 · 状态待核对')
 </script>
 
@@ -65,7 +68,7 @@ const status = computed(() => props.tool.cancelled ? '已停止' : !props.tool.d
       </summary>
       <div class="step-detail">
         <code v-if="tool.command" class="command"><span aria-hidden="true">$</span> {{ tool.command }}</code>
-        <div v-if="tool.done && (tool.exitCode != null || tool.execMs != null)" class="metrics">
+        <div v-if="tool.done && !tool.unconfirmed && (tool.exitCode != null || tool.execMs != null)" class="metrics">
           <span v-if="tool.exitCode != null">退出码 {{ tool.exitCode }}</span><span v-if="tool.execMs != null">{{ tool.execMs }}ms</span>
         </div>
         <template v-if="tool.name !== 'spawn_subagents'">
@@ -73,10 +76,11 @@ const status = computed(() => props.tool.cancelled ? '已停止' : !props.tool.d
           <pre v-if="tool.stdout" class="tool-out">{{ tool.stdout }}</pre>
           <pre v-if="tool.stderr" class="tool-out err">{{ tool.stderr }}</pre>
         </template>
-        <p v-else-if="tool.done">已分派专家，结果见下方回复。</p>
+        <p v-else-if="tool.done && !tool.unconfirmed">已分派专家，结果见下方回复。</p>
         <p v-if="!hasDetails">{{ tool.done ? '无附加输出' : '等待工具返回' }}</p>
       </div>
     </details>
+    <p v-if="tool.auditUnconfirmed" class="receipt-notice" role="status">审计未确认，请先核对远端状态，避免重复执行。</p>
     <ul v-if="hosts.length" class="host-outcomes" aria-label="逐机执行结果">
       <li v-for="h in hosts" :key="h.hostId" :class="h.status">
         <b>{{ h.name || '#' + h.hostId }}</b><span>{{ labels[h.status] }}</span>
@@ -103,6 +107,16 @@ const status = computed(() => props.tool.cancelled ? '已停止' : !props.tool.d
 .tdot { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--bg-subtle); }
 .tdot svg { width: 13px; height: 13px; }
 .tdot.ok { color: var(--success); background: var(--success-soft); }
+.tdot.unknown { color:var(--warn-text); background:var(--warn-soft); }
+.receipt-notice {
+  color:var(--warn-text);
+  background:var(--warn-soft);
+  border-inline-start:3px solid var(--warn-border);
+  padding:8px 12px;
+  margin:4px 0 8px;
+  font-size:13px;
+  line-height:1.6;
+}
 .tdot.bad, .failed .result { color: var(--danger); }
 .tdot.bad { background: var(--danger-soft); }
 .tdot.pulse { color: var(--accent); background: var(--accent-soft); animation: stepPulse 1.3s ease-in-out infinite; }

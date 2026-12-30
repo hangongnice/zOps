@@ -1,4 +1,5 @@
 import { rememberListScroll, scrollBehavior } from './listScroll'
+import { installChunkRecovery } from './chunkRecovery'
 import { createRouter, createWebHistory } from 'vue-router'
 import { workspaceBase } from '@/utils/workspace'
 import { welcomeHidden } from '@/utils/welcomePreference'
@@ -468,5 +469,6 @@ router.beforeEach((to) => {
 })
 
 router.afterEach(rememberListScroll)
+window.addEventListener('zops:started', () => installChunkRecovery(router), { once: true })
 
 export default router

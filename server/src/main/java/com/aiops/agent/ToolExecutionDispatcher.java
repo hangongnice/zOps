@@ -109,7 +109,7 @@ public class ToolExecutionDispatcher {
             }
             fixExecuted = step.fixExecuted();
             if (step.stopReason() != null) {
-                skipToolCalls(history, toolCalls, callIndex, step.stopReason(), emit);
+                skipToolCalls(history, toolCalls, callIndex, step.stopReason(), emit, step.pendingCall());
                 return step;
             }
         }
@@ -118,7 +118,8 @@ public class ToolExecutionDispatcher {
     }
 
     /** 一条工具调用处理完后的走向：stopReason 非空表示本轮要中断，fixExecuted 表示已执行过修复。 */
-    record ToolStep(String stopReason, boolean fixExecuted) {
+    record ToolStep(String stopReason, boolean fixExecuted, boolean pendingCall) {
+        ToolStep(String reason, boolean executed) { this(reason, executed, false); }
     }
 
     /** exec_command 分支：重复拦截 → 执行前自审 → 必要时转人工审批 → 执行并把结果写回对话。 */
@@ -161,7 +162,7 @@ public class ToolExecutionDispatcher {
                     "这条命令在执行前被自审判为高风险，已拒绝执行：" + review.getReason()
                         + " 不要重复请求它，请换个思路。"));
                 emit.accept(new AgentEvent.ToolResult(callId, fnName, null, false, 0,
-                    "", "", "自审拒绝（高风险）：" + review.getReason()));
+                    "", "", "自审拒绝（高风险）：" + review.getReason()).withoutCall());
                 return new ToolStep(null, fixExecuted);
             }
         }
@@ -212,7 +213,7 @@ public class ToolExecutionDispatcher {
 
             stopped = stopReason(ctx, start, props);
             if (stopped != null) {
-                return new ToolStep(stopped, fixExecuted);
+                return new ToolStep(stopped, fixExecuted, true);
             }
 
             boolean approved = approver != null && approver.request(
@@ -220,9 +221,15 @@ public class ToolExecutionDispatcher {
 
             stopped = stopReason(ctx, start, props);
             if (stopped != null) {
-                return new ToolStep(stopped, fixExecuted);
+                return new ToolStep(stopped, fixExecuted, true);
             }
 
+            if (!approved && approver != null && approver.timedOut()) {
+                String message = "审批超时，这条命令没有运行。请重新确认后再执行。";
+                emit.accept(new AgentEvent.ToolResult(callId, fnName, null, false, 0, "", "", message));
+                history.add(Msg.tool(callId, message));
+                return new ToolStep(message, fixExecuted);
+            }
             if (!approved) {
                 String rejection = approver == null ? null : approver.rejectionReason();
                 String userReason = rejection == null || rejection.isBlank() ? ""
@@ -253,6 +260,7 @@ public class ToolExecutionDispatcher {
             history.add(Msg.tool(callId, untrusted(fnName, renderExec(done))));
             fixExecuted = true;
 
+            if (done.isAuditUnconfirmed()) return new ToolStep(ExecCommandTool.AUDIT_WARNING, fixExecuted);
             String writeFailure = stopAfterFailedWrite(command, done);
             if (writeFailure != null) return new ToolStep(writeFailure, fixExecuted);
 
@@ -271,6 +279,7 @@ public class ToolExecutionDispatcher {
             !pre.isWrite()));
         emitToolResult(emit, callId, fnName, pre);
         history.add(Msg.tool(callId, untrusted(fnName, renderExec(pre))));
+        if (pre.isAuditUnconfirmed()) return new ToolStep(ExecCommandTool.AUDIT_WARNING, fixExecuted || pre.isWrite());
         if (pre.isWrite()) {
             // 写操作已经真的落到机器上（自动/全自动模式下不经审批），
             // 此前采集的观察随之作废：模型重新跑同一条只读命令做复查是
@@ -353,7 +362,7 @@ public class ToolExecutionDispatcher {
             !pre.isWrite()));
         String stopped = stopReason(ctx, start, props);
         if (stopped != null) {
-            return new ToolStep(stopped, fixExecuted);
+            return new ToolStep(stopped, fixExecuted, true);
         }
         ExecOnMultipleHostsTool.Result r =
             multiExecTool.executeAuthorized(args, ctx, pre, null);
@@ -395,7 +404,7 @@ public class ToolExecutionDispatcher {
             ctx.resolveHostId(args), tool.readOnly()));
         String stopped = stopReason(ctx, start, props);
         if (stopped != null) {
-            return new ToolStep(stopped, fixExecuted);
+            return new ToolStep(stopped, fixExecuted, true);
         }
         try {
             var batch = tool instanceof com.aiops.agent.tool.LibraryScriptTool script && "check".equals(args.get("action"))
@@ -419,15 +428,28 @@ public class ToolExecutionDispatcher {
     /** 每个 assistant(tool_calls) 都必须有完整的 tool 响应，停止后重新提问仍能续接。 */
     static void skipToolCalls(List<Msg> history, JsonNode calls, int from,
                                String reason, Consumer<AgentEvent> emit) {
+        skipToolCalls(history, calls, from, reason, emit, false);
+    }
+
+    static void skipToolCalls(List<Msg> history, JsonNode calls, int from,
+                              String reason, Consumer<AgentEvent> emit, boolean pendingCall) {
         if (!calls.isArray()) return;
+        // 模型可跨轮复用编号，只有本批助理消息之后的回执能证明已处理。
+        var answered = new HashSet<String>();
+        for (int i = history.size() - 1; i >= 0; i--) {
+            Msg message = history.get(i);
+            if ("assistant".equals(message.role) && message.toolCallsJson != null) break;
+            if ("tool".equals(message.role)) answered.add(message.toolCallId);
+        }
         for (int i = from; i < calls.size(); i++) {
             JsonNode call = calls.get(i);
             String callId = call.path("id").asText("");
             String name = call.path("function").path("name").asText("");
-            if (history.stream().anyMatch(message -> "tool".equals(message.role) && callId.equals(message.toolCallId))) continue;
+            if (!answered.add(callId)) continue;
             String result = "任务已停止，此工具未执行。" + reason;
             history.add(Msg.tool(callId, result));
-            emit.accept(new AgentEvent.ToolResult(callId, name, null, false, 0, "", "", result));
+            var receipt = new AgentEvent.ToolResult(callId, name, null, false, 0, "", "", result);
+            emit.accept(i == from && pendingCall ? receipt : receipt.withoutCall());
         }
     }
 
@@ -488,10 +510,15 @@ public class ToolExecutionDispatcher {
                                 ExecCommandTool.Result r) {
         emit.accept(new AgentEvent.ToolResult(callId, toolName, r.getExitCode(),
             r.getErrorMessage() == null && r.getExitCode() != null && r.getExitCode() == 0,
-            r.getDurationMs(), preview(r.getStdout()), preview(r.getStderr()), r.getErrorMessage()));
+            r.getDurationMs(), preview(r.getStdout()), preview(r.getStderr()), r.getErrorMessage())
+            .withAuditUnconfirmed(r.isAuditUnconfirmed()));
     }
 
     private static String renderExec(ExecCommandTool.Result r) {
+        return (r.isAuditUnconfirmed() ? ExecCommandTool.AUDIT_WARNING + "\n" : "") + renderReceipt(r);
+    }
+
+    private static String renderReceipt(ExecCommandTool.Result r) {
         if (r.getErrorMessage() != null) {
             return "执行失败：" + r.getErrorMessage();
         }

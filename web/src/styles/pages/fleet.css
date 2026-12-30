@@ -209,11 +209,20 @@
  .ridge-live .main .rz-fleet.rz-card .rz-hrow.record .rz-bar .live-value{min-width:0}
 }
 
-.rz-fleet.short .fleet-table{overflow-y:auto;max-height:60vh}
-.rz-fleet.short .fleet-table .heading{position:sticky;top:0;z-index:1}
+.rz-fleet.short .fleet-table{overflow-y:auto;max-height:60vh;scroll-padding-top:46px;scrollbar-gutter:stable}
+.rz-fleet.short .fleet-table .heading{position:sticky;top:0;z-index:1;box-shadow:0 1px var(--border)}
+.rz-fleet.short .fleet-table button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rz-fleet.short .fleet-table .record:focus-within{background:var(--accent-soft)}
+.rz-fleet.short .metric-number{font-variant-numeric:tabular-nums;text-align:right}
+.rz-fleet.short .hot .metric-number,.rz-fleet.short time .stale-label{color:var(--warn-text);font-weight:600}
+.rz-fleet.short time .stale-label{display:block;font:550 12px/1.3 var(--font-sans)}
 @media(min-width:761px){
-  .rz-fleet.short .fleet-table{--row-height:46px;max-height:calc(38px + 5 * var(--row-height));scroll-padding-top:38px}
-  .ridge-live .main .rz-fleet.short .fleet-table .rz-hrow.heading{min-height:38px}
+  .rz-fleet.short .fleet-table{--heading-height:38px;--row-height:46px;max-height:calc(var(--heading-height) + 5 * var(--row-height));scroll-padding-top:var(--heading-height)}
+  .ridge-live .main .rz-fleet.short .fleet-table .rz-hrow.heading{min-height:var(--heading-height)}
+  .rz-fleet.short .heading button{min-height:34px}
+  .rz-fleet.short .host-health{gap:1px}
+  .rz-fleet.short .host-health .rz-state{padding-block:2px}
+  .rz-fleet.short .rz-host{line-height:1.3}
   .ridge-live .main .rz-fleet.short .fleet-table .rz-hrow.record{min-height:var(--row-height)}
   .ridge-live .main .rz-fleet.short>header,.ridge-live .main .rz-fleet.short .rz-tabs button{min-height:48px;height:48px}
 }

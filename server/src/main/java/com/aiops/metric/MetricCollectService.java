@@ -158,16 +158,16 @@ public class MetricCollectService {
     public void cleanupExpired() {
         List<Host> hosts = hostRepo.findAll();
         if (settings != null) settings.pruneOrphans(hostRepo::currentHostIds);
-        var snapshot = settings == null ? Map.<Long, MetricSettingsService.Settings>of()
-            : settings.getAll(hosts.stream().map(Host::getId).toList());
+        var retention = settings == null ? Map.<Long, Integer>of()
+            : settings.retentionForCleanup(hosts.stream().map(Host::getId).toList());
         Instant now = Instant.now();
         int removed = 0;
         for (Host h : hosts) {
             try {
-                MetricSettingsService.Settings setting = snapshot.get(h.getId());
-                if (setting == null) setting = settingsOf(h.getId());
+                int days = settings == null ? RETENTION_DAYS
+                    : retention.getOrDefault(h.getId(), MetricSettingsService.MAX_RETENTION_DAYS);
                 removed += metricRepo.deleteByHostIdOlderThanBatch(h.getId(),
-                    now.minus(Duration.ofDays(setting.retentionDays())));
+                    now.minus(Duration.ofDays(days)));
             } catch (RuntimeException e) {
                 log.warn("主机 {} 的监控历史清理失败：{}", h.getId(), e.getMessage());
             }
@@ -306,7 +306,8 @@ public class MetricCollectService {
         if (r == null || !r.isSuccess() || r.stdout() == null) {
             return null;
         }
-        return parse(r.stdout());
+        Sample sample = parse(r.stdout());
+        return sample.hasMeasurements() ? sample : null;
     }
 
     private HostMetric save(Host h, Sample s, LeaseHandle lease) {
@@ -363,6 +364,13 @@ public class MetricCollectService {
                          String cpuModel, Integer cpuCores,
                          Map<String, long[]> net, Map<String, long[]> disk,
                          long[] diskTotals) {
+        // CPU 型号和核数是静态信息，不能单独证明本轮采到了指标。
+        boolean hasMeasurements() {
+            return cpuPct != null || memPct != null || diskPct != null
+                || load1 != null || load5 != null || load15 != null
+                || memTotalBytes != null || diskTotalBytes != null
+                || netRxBytes != null || !net.isEmpty() || !disk.isEmpty();
+        }
     }
 
     /** 把命令输出按 @@SECTION 切成段落。 */

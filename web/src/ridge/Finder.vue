@@ -13,7 +13,7 @@ const box=ref<HTMLDialogElement>(),input=ref<HTMLInputElement>(),term=ref(''),id
 const saved=inject(shortcutKey,null)
 const kinds=['全部','功能','主机']
 const scope=ref(0)
-const results=computed(()=>{
+const matches=computed(()=>{
  const s=term.value.trim().toLowerCase()
  const pinned = saved?.shortcuts.value ?? []
  const keys = new Set(pinned.map(i=>i.key))
@@ -21,12 +21,20 @@ const results=computed(()=>{
  const ops=pages.map(i=>({...i,path:navTarget(i.key),sub:keys.has(i.key)?'常用':['overview','diagnose','hosts','alerts','terminal','host-exec'].includes(i.key)?'工作台':'功能'}))
  const apps=[['releases','Jenkins 构建',{tab:'jenkins'}],['website-runtimes','Tomcat 实例',{type:'java',section:'tomcat'}]] as const
  const sub=apps.filter(([k])=>pages.some(p=>p.key===k)).map(([key,title,query])=>({title,key,path:{name:key,query},icon:'package',sub:'子页签'}))
- const hs=store.hosts.map(h=>({key:'host-'+h.id,icon:'server',title:h.name,sub:h.port?h.host+':'+h.port:h.host,path:{name:'host-detail',params:{id:h.id}}}))
+ const hs=store.hosts.map(h=>({key:'host-'+h.id,icon:'server',title:h.name,sub:h.port?h.host+':'+h.port:h.host,address:h.host,path:{name:'host-detail',params:{id:h.id}}}))
  const first=ops.filter(i=>i.sub!=='功能')
  const rest=ops.filter(i=>i.sub==='功能')
  const all=scope.value===2?hs:scope.value===1?[...ops,...sub]:s?[...ops,...sub,...hs]:[...first,...hs.slice(0,5),...rest,...sub,...hs.slice(5)]
- return all.filter(i=>[i.key,i.title,i.sub].join(' ').toLowerCase().includes(s)).slice(0,100)
+ if(!s)return all
+ const exact:typeof all=[],partial:typeof all=[]
+ for(const item of all){
+   const fields=[item.key,item.title,item.sub].map(field=>field.toLowerCase())
+   if(fields.includes(s)||('address' in item && item.address.toLowerCase()===s))exact.push(item)
+   else if(fields.join(' ').includes(s))partial.push(item)
+ }
+ return [...exact,...partial]
 })
+const results=computed(()=>matches.value.slice(0,100))
 function groupLabel(row:{key:string;sub:string}){
  return /^host-\d+$/.test(row.key) ? '主机' : row.sub
 }
@@ -56,6 +64,14 @@ function shortcuts(e:KeyboardEvent){
  }
 }
 function setScope(n:number){scope.value=n;input.value?.focus()}
+function onSearchKey(event:KeyboardEvent){
+ if(event.isComposing || event.keyCode===229)return
+ if(event.key==='ArrowDown')move(1)
+ else if(event.key==='ArrowUp')move(-1)
+ else if(event.key==='Enter')pick(idx.value)
+ else return
+ event.preventDefault()
+}
 function parse(){
  const r=searchScope(term.value)
  if(r){scope.value=r.scope;term.value=r.text}
@@ -73,17 +89,40 @@ defineExpose({open})
  <div>
  <header><RIcon name="search"/>
   <button class="scope-token" v-if="scope" :aria-label="'取消'+kinds[scope]+'范围'" @click="setScope(0)">{{kinds[scope]}}<RIcon name="x" :size="13"/></button>
-  <input ref="input" v-model="term" aria-label="搜索" role="combobox" aria-controls="ridge-results" :aria-expanded="true" :aria-activedescendant="results.length?'result-'+idx:undefined" :placeholder="scope===2?'主机名或地址':scope===1?'输入功能名称':'搜索功能、主机或 IP'" @input="!($event as InputEvent).isComposing && nextTick(parse)" @compositionend="nextTick(parse)" @keydown.backspace="!term&&!$event.isComposing&&setScope(0)" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.home.ctrl.prevent="move(-idx)" @keydown.end.ctrl.prevent="move(results.length-idx-1)" @keydown.enter.prevent="!$event.isComposing&&pick(idx)">
+  <input ref="input" v-model="term" aria-label="搜索" role="combobox" aria-controls="ridge-results" :aria-expanded="true" :aria-activedescendant="results.length?'result-'+idx:undefined" :placeholder="scope===2?'主机名或地址':scope===1?'输入功能名称':'搜索功能、主机或 IP'" @input="!($event as InputEvent).isComposing && nextTick(parse)" @compositionend="nextTick(parse)" @keydown.backspace="!term&&!$event.isComposing&&setScope(0)" @keydown="onSearchKey" @keydown.home.ctrl.prevent="move(-idx)" @keydown.end.ctrl.prevent="move(results.length-idx-1)">
   <button v-if="term" aria-label="清空搜索" @click="term='';input?.focus()"><RIcon name="x" :size="16"/></button>
   <button aria-label="关闭" @click="dismiss"><kbd>Esc</kbd></button>
  </header>
- <div class="finder-filters" role="group" aria-label="搜索范围"><button v-for="(k,i) of kinds" :key="k" @click="setScope(i)" :aria-pressed="scope===i">{{k}}</button><span role="status">{{results.length}} 项</span></div>
+ <div class="finder-filters" role="group" aria-label="搜索范围"><button v-for="(k,i) of kinds" :key="k" @click="setScope(i)" :aria-pressed="scope===i">{{k}}</button><span role="status">{{matches.length > results.length ? '前 100 / ' : ''}}{{matches.length}} 项</span></div>
  <div class="rz-list" id="ridge-results" role="listbox">
   <template v-for="(r,n) in results" :key="r.key+r.title">
    <div v-if="n===0 || groupLabel(results[n-1])!==groupLabel(r)" role="presentation" class="result-section">{{groupLabel(r)}}</div>
    <button :id="'result-'+n" role="option" :aria-selected="n===idx" :class="{highlight:n===idx}" @pointermove="idx=n" @click="pick(n)"><i><RIcon :name="r.icon" :size="17"/></i><span>{{r.title}}</span><small v-if="groupLabel(r)==='主机'" :title="r.sub">{{r.sub}}</small><RIcon name="corner-down-left" :size="14"/></button>
   </template>
- <p v-if="!results.length">{{scope!==1&&store.loading?'正在读取主机…':(scope!==1&&store.loadError)||'没有匹配项'}}</p></div>
+ <p v-if="!results.length" role="status">{{scope!==1&&store.loading?'正在读取主机…':(scope!==1&&store.loadError)||'没有匹配项，请尝试主机名、IP 或功能名称'}}</p></div>
  <footer><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></footer></div>
 </dialog></Teleport>
 </template>
+
+<style scoped>
+.rz-box[open] .rz-list button[role=option]:has(small) {
+ display:grid;
+ grid-template-columns:24px minmax(0,1fr) auto 16px;
+}
+.rz-box[open] .rz-list button[role=option] small {max-width:220px}
+.rz-box[open] .rz-list button.highlight {box-shadow:inset 3px 0 var(--accent)}
+.rz-box[open] .rz-list .result-section {position:sticky;top:0;background:var(--bg-card);z-index:1}
+.rz-box[open] .rz-list {scroll-padding-top:36px}
+@media(max-width:600px) {
+ .rz-box[open] {margin-top:5dvh}
+ .rz-box[open] .finder-filters {flex-wrap:wrap;padding:8px 12px}
+ .rz-box[open] .finder-filters button {min-height:36px;padding-inline:10px}
+ .rz-box[open] .rz-list button[role=option]:has(small) {
+   grid-template-columns:24px minmax(0,1fr) 16px;
+   grid-template-rows:auto auto;row-gap:2px;padding-block:9px;
+ }
+ .rz-box[open] .rz-list button[role=option] small {grid-area:2/2;margin:0;max-width:100%;text-overflow:ellipsis}
+ .rz-box[open] .rz-list button[role=option]:has(small) > :is(i,.rz-i) {grid-row:1/3}
+ .rz-box[open] .rz-list button[role=option]:has(small) > .rz-i {grid-column:3}
+}
+</style>
