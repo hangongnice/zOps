@@ -40,24 +40,44 @@
 [data-skin='tide'] .card {
   border-radius: 14px;
 }
-[data-skin='tide'] #bottom:has(.nav-btn) {
-  background: var(--nav);
+#bottom.dock {
+  width: min(530px, calc(100% - 24px));
+  margin: 5px auto max(8px, env(safe-area-inset-bottom));
+  padding: 4px;
+  border: 0;
+  border-radius: 32px;
+  isolation: isolate;
+  background: linear-gradient(165deg, #fff2, transparent 54%), var(--nav, var(--paper));
+  box-shadow: 0 5px 16px #132f5914, 0 1px 3px #10285812, inset 0 1px #ffffff70;
 }
-.nav-btn.selected {
-  background: var(--soft);
-  border-radius: 11px;
+.night #bottom.dock {
+  background: linear-gradient(160deg, #b9daff0d, transparent 70%), var(--nav, var(--paper));
+  box-shadow: 0 5px 16px #0003, inset 0 1px #ffffff21;
 }
-[data-skin='prism'] #bottom:has(.nav-btn) {
-  background: linear-gradient(120deg, var(--paper), transparent), var(--bg);
+.nav-btn.selected::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(145deg, #327aff12, transparent), var(--soft);
+  box-shadow: inset 0 1px 2px #3885f219;
 }
-[data-skin='prism'] .nav-btn.selected {
-  background: linear-gradient(120deg, #64d5fc22, transparent), var(--soft);
-  box-shadow:
-    inset 0 0 0 1px #ffffff40,
-    0 2px 7px #1a4e9412;
+.nav-glyph {
+  display: grid;
+  place-items: center;
+  height: 24px;
 }
-[data-skin='prism'] #phone:not(.term) {
-  background: radial-gradient(ellipse 70% 30% at 88% 0%, #568eff12, transparent), var(--bg);
+@media (prefers-reduced-motion: no-preference) {
+  .dock.switching .selected::before { animation: move-tab 185ms var(--ease); }
+  .dock.switching .selected .nav-glyph { animation: select-tab 160ms var(--ease); }
+}
+@keyframes move-tab {
+  from { transform: translateX(var(--slide)) scaleX(.92); }
+}
+@media (max-height: 520px) {
+  #bottom.dock { margin-top: 2px; margin-bottom: max(3px, env(safe-area-inset-bottom)); }
+  .dock .nav-btn { min-height: 44px; gap: 0; }
 }
 .skin-button {
   display: grid;
@@ -123,15 +143,18 @@
   inset: 0 0 0 auto;
   width: 59%;
   z-index: -1;
-  background: url('./assets/ridge-640.webp') right center / cover no-repeat;
-  -webkit-mask-image: linear-gradient(90deg, transparent, black 60%);
-  mask-image: linear-gradient(90deg, transparent, black 60%);
+  background: url('./assets/datacenter.svg?no-inline') right center / auto 100% no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 38%);
+  mask-image: linear-gradient(90deg, transparent, black 38%);
 }
-[data-skin='prism'] .night .scenery:not(.skin-option)::before,
-.skin-option.prism.dim::before {
-  mix-blend-mode: screen;
-  filter: invert(1) hue-rotate(180deg) saturate(1.2);
-  opacity: 0.78;
+.skin-option.prism,
+[data-skin='prism'] .login-hero {
+  background: linear-gradient(112deg, #0d234e, #163a80 62%, #1749a5);
+  color: #fff;
+}
+.skin-option.prism[aria-pressed='true'] .flex,
+[data-skin='prism'] .login-hero :is(.muted, small, .link) {
+  color: #d0e4ff;
 }
 [data-skin='tide'] .scenery:not(.skin-option)::before,
 .skin-option.tide::before {
@@ -143,31 +166,36 @@
 .skin-option.tide.dim::before {
   filter: brightness(0.49) saturate(0.85) hue-rotate(10deg);
 }
+/* 标题与标志先画，工具栏接管后再绘制带蒙版的背景图。 */
+#login-actions:empty + .login .login-hero::before { content: none; }
 .login-hero {
-  padding: 22px 0;
-  margin-bottom: 18px;
-  border-radius: 16px;
-}
-.login-hero::before {
-  width: 60%;
-  background-image: url('./assets/ridge-1200.webp');
-  background-position: 92% center;
+  padding: 32px 18px 44px;
+  border-radius: 22px 22px 0 0;
 }
 .login-hero h1 {
   font-size: 23px;
+  letter-spacing: -.6px;
+}
+.login-hero + .card {
+  margin-top: -20px;
+  position: relative;
+  border-radius: 20px;
 }
 .card.summary {
   padding: 0;
   overflow: hidden;
+  border: 0;
+  border-radius: 20px;
 }
 .overview-hero {
-  padding: 8px 0 14px 16px;
+  padding: 13px 0 21px 19px;
 }
 .overview-hero h1 {
-  font-size: 21px;
+  font-size: 22px;
+  letter-spacing: -.5px;
 }
 .overview-hero .flex {
-  gap: 10px;
+  gap: 8px;
 }
 .overview-hero .link {
   font-size: 12px;
@@ -177,13 +205,13 @@
   background: linear-gradient(110deg, var(--paper), var(--bg) 45%, var(--soft));
 }
 .summary .nums {
-  padding: 12px 0 14px;
+  padding: 14px 0;
   gap: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .summary .nums button {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: 6px;
   align-items: center;
 }
@@ -200,7 +228,7 @@
 [data-skin='tide'] .summary .nums svg {
   display: block;
 }
-[data-skin='tide'] .summary .nums button:first-child .num {
+.summary .nums button:first-child .num {
   color: var(--green);
 }
 @media (max-width: 359px) {
@@ -230,9 +258,7 @@
       opacity 0.24s ease;
   }
   #phone:not(.term),
-  .card,
-  .nav-btn,
-  .primary {
+  .nav-btn {
     transition:
       color 0.16s,
       background-color 0.16s,

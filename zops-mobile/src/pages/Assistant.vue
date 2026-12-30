@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, onBeforeUnmount, onMounted } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { bridge } from '../lib/assistant/live'
 import { buildSummaryMarkdown, buildFullMarkdown, downloadReport } from '../lib/assistant/exportReport'
@@ -36,7 +36,10 @@ import ModelConnection from '../components/assistant/ModelConnection.vue'
 import { opsShortcuts, THINK_OPTIONS } from '../lib/assistant/scenarios'
 import {
   attachmentStatus,
+  draftScope,
   formats,
+  historyWindow,
+  findTurns,
   displayTokens,
   scenes,
   type Format,
@@ -48,6 +51,7 @@ import {
   type Attachment
 } from '../lib/assistant/runtime'
 import { useConversation } from '../lib/assistant/conversation'
+import { drafts } from '../lib/assistant/drafts'
 import { useFiles } from '../lib/assistant/attachments'
 import { withLock } from '../lib/write'
 import './assistant.css'
@@ -73,7 +77,7 @@ const {
   handoff
 } = useConversation(sid)
 const { text: liveText, step, usage, fallback } = live
-const { files, progress, processing, picker, attach, choose } = useFiles()
+const { files, progress, processing, picker, attach, choose, retryParsing } = useFiles()
 const { busy, error: problem, run } = useAction()
 const question = ref(''),
   original = ref(''),
@@ -127,6 +131,14 @@ const targetLabel = computed(() =>
 )
 const selectedMode = computed(() => (sid ? session.value?.taskMode : scene.value))
 const multi = computed(() => !!selectedGroup.value)
+const latestReport = computed(() => turns.value.map(t => t.kind).lastIndexOf('report'))
+const historyStart = ref(0)
+const historyEnd = ref<number>()
+watch([turns, focusMode], ([rows, mode], [old]) => {
+  if (historyEnd.value != null && historyEnd.value >= rows.length) historyEnd.value = undefined
+  const start = historyWindow(rows, rows.length, mode === 'compact')
+  historyStart.value = old.length ? Math.min(historyStart.value, start) : start
+})
 const tools = computed(() => turns.value.flatMap((turn, i) => (turn.kind === 'tool' ? [{ turn, i }] : [])))
 const recent = computed(() => history.data.value || [])
 const cfg = computed(() => config.data.value)
@@ -202,7 +214,13 @@ const matching = (...items: unknown[]) =>
 const matches = computed(() =>
   recent.value.filter((x) => matching(x.title, x.hostId ? hostName(x.hostId) : ''))
 )
-const visibleHosts = computed(() => hosts.value.filter((x) => matching(x.name, x.host, x.env)))
+const sheetLimit = ref(40)
+watch([panel, filter], () => { sheetLimit.value = 40 })
+const found = computed(() => findTurns(turns.value, filter.value, sheetLimit.value))
+const visibleHosts = computed(() => {
+  const q = filter.value.trim().toLowerCase()
+  return q ? hosts.value.filter(h => [h.name, h.host, h.env].some(v => v?.toLowerCase().includes(q))) : hosts.value
+})
 const visibleExperts = computed(() =>
   (experts.data.value || []).filter((x) => matching(x.name, x.key, x.description))
 )
@@ -211,6 +229,7 @@ const sheetTitle: Record<Panel, string> = {
   target: '选择运维对象',
   context: '排查上下文',
   history: '历史会话',
+  find: '查找会话内容',
   workspace: '会话工作区',
   model: '模型与会话偏好',
   thinking: '思考与显示',
@@ -227,10 +246,31 @@ let disposed = false,
 watch(
   hosts,
   (v) => {
-    if (!sid && !target.value && !groupId.value && v.length) target.value = v[0].id
+    if (!sid && !target.value && !groupId.value && !question.value && v.length) target.value = v[0].id
   },
   { immediate: true }
 )
+const draftKey = computed(() => sid && !session.value ? null :
+  draftScope(client.base, member, sid, selectedId.value, selectedGroup.value))
+watch(draftKey, key => {
+  if (!key || !client.active) return
+  original.value = enhanced.value = ''
+  const saved = drafts.get(key)
+  held.value = saved?.uncertain ?? false
+  question.value = saved?.text || ''
+  if (question.value) tell(held.value ? '已保留待核对文字，请先核对原会话，勿重复提交' :
+    '已恢复本次登录的文字草稿，请核对目标、模式和附件')
+}, { immediate: true })
+watch(question, text => {
+  const key = draftKey.value
+  if (!key || !client.active) return
+  if (text.trim()) drafts.set(key, { text, uncertain: held.value })
+  else drafts.delete(key)
+}, { flush: 'sync' })
+watch(held, uncertain => {
+  const saved = draftKey.value && drafts.get(draftKey.value)
+  if (saved) saved.uncertain = uncertain
+}, { flush: 'sync' })
 watch(workspace, () => history.refresh())
 watch(session, (s) => {
   if (s?.activeExpertKey && !expert.value)
@@ -242,7 +282,7 @@ function pickFromDevice() {
 }
 function jumpToTool(index: number) {
   if (focusMode.value === 'compact') focusMode.value = 'standard'
-  locate('step-' + index)
+  locate('step', index)
 }
 function refreshPage() {
   hide()
@@ -260,10 +300,16 @@ function chooseWorkspace(id: EntityId | null) {
   workspace.value = id
   hide()
 }
-function setTarget(h: EntityId | null, g: EntityId | null = null) {
+async function setTarget(h: EntityId | null, g: EntityId | null = null) {
+  if (locked.value) return
+  hide()
+  if (String(h) === String(target.value) && String(g) === String(groupId.value)) return
+  if ((question.value.trim() || files.value.length) &&
+      !(await ask('切换排查目标？', '当前文字草稿仅在本次登录期间按目标保留，附件需重新选择。', '切换目标'))) return
+  if (disposed || locked.value) return
+  files.value = []
   target.value = h
   groupId.value = g
-  hide()
 }
 function selectHost() {
   if (sid) show('context')
@@ -288,9 +334,17 @@ function newSession() {
     })
   } else clearDraft()
 }
-function clearDraft() {
+function clearInput() {
   question.value = original.value = enhanced.value = ''
   files.value = []
+}
+async function discardInput() {
+  hide()
+  if (locked.value || !(await ask('清空当前草稿？', '清空未发送的文字与附件选择，附件库原件保留。', '清空'))) return
+  if (!disposed) clearInput()
+}
+function clearDraft() {
+  clearInput()
   collaborate.value = false
   expert.value = undefined
   scene.value = 'DIAGNOSE'
@@ -339,14 +393,21 @@ async function pickExpert(v?: Expert, team = false) {
   collaborate.value = team || !!v
   hide()
 }
-async function selectScene(v: (typeof opsShortcuts)[number]) {
+async function selectScene(v: (typeof opsShortcuts)[number], fromShortcut = false) {
   if (locked.value) return
   if (sid) {
     if (!!v.deploy !== deployed.value) {
       tell('当前会话模式固定，请新建匹配的会话')
       return
     }
-  } else if (!(await enterMode(v.deploy ? 'DEPLOY' : 'DIAGNOSE'))) return
+  }
+  const originalDraft = question.value
+  if (originalDraft.trim() && !fromShortcut &&
+      !opsShortcuts.some(item => item.prompt === originalDraft) &&
+      !(await ask('替换当前草稿？', '将用场景模板替换已输入的文字。', '替换'))) return
+  if (disposed || locked.value || question.value !== originalDraft) return
+  if (!sid && !(await enterMode(v.deploy ? 'DEPLOY' : 'DIAGNOSE'))) return
+  if (disposed) return
   question.value = v.prompt
   await nextTick()
   editor.value?.focus()
@@ -465,6 +526,15 @@ function send() {
       nextTick(jump)
     }
     let started = sid
+    async function openStarted(focus: boolean) {
+      opening = true
+      try {
+        const next = '/ai/' + started + (focus ? '?compose=1' : '')
+        await (root ? router.push(next) : router.replace(next))
+      } finally {
+        opening = false
+      }
+    }
     const mode = selectedMode.value
     const collab = sid ? session.value?.collabMode || 'SOLO' : collaborate.value ? 'PANEL' : 'SOLO'
     const post = async () => {
@@ -521,28 +591,24 @@ function send() {
       original.value = enhanced.value = ''
       files.value = []
       if (!sid) {
-        opening = true
-        const next = '/ai/' + started + (keepFocus ? '?compose=1' : '')
-        await (root ? router.push(next) : router.replace(next))
-        opening = false
+        await openStarted(!!keepFocus)
       } else {
         await refresh()
         jump()
       }
     } catch (e) {
-      if (disposed) return
+      if (disposed || !client.active) return
       if (!sid && started) {
-        question.value = ''
-        files.value = []
-        opening = true
-        await router.replace('/ai/' + started)
-        opening = false
+        // 创建成功但发送回执不明，文字只能在同一会话和目标下恢复。
+        drafts.set(draftScope(client.base, member, started, h, g), { text: draftBeforeSend, uncertain: true })
+        clearInput()
+        await openStarted(false)
         tell('提交结果待核对，已打开原会话')
         return
       }
       if (sid) {
-        if (!question.value) question.value = draftBeforeSend
         held.value = true
+        if (!question.value) question.value = draftBeforeSend
       }
       throw e
     } finally {
@@ -553,9 +619,18 @@ function send() {
 const follow = ref(true)
 let main: HTMLElement | undefined
 let observer: ResizeObserver | undefined
+let frame = 0
+function followBottom() {
+  if (!main || frame || !follow.value) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    if (main && follow.value && main.scrollHeight - main.clientHeight - main.scrollTop > 1)
+      main.scrollTop = main.scrollHeight
+  })
+}
 function checkScroll() {
   if (!main) return
-  follow.value = main.scrollHeight - main.clientHeight - main.scrollTop < 65
+  follow.value = historyEnd.value == null && main.scrollHeight - main.clientHeight - main.scrollTop < 65
   if (follow.value) newer.value = false
 }
 async function exportSession(summary: boolean) {
@@ -586,24 +661,79 @@ async function exportSession(summary: boolean) {
   }
 }
 function jump() {
-  if (main) main.scrollTop = main.scrollHeight
+  historyEnd.value = undefined
+  historyStart.value = historyWindow(turns.value, turns.value.length, focusMode.value === 'compact')
   follow.value = true
   newer.value = false
+  nextTick(followBottom)
 }
-function locate(element: string) {
-  hide()
+function loadLater() {
+  if (historyEnd.value == null) return
+  const end = historyWindow(turns.value, historyEnd.value, focusMode.value === 'compact', true)
+  historyEnd.value = end < turns.value.length ? end : undefined
   nextTick(() => {
-    const e = document.getElementById(element)
-    if (e instanceof HTMLDetailsElement) e.open = true
-    e?.scrollIntoView({ block: 'center' })
+    if (!disposed && main) main.scrollTop += main.clientHeight * 0.6
   })
 }
+async function loadEarlier() {
+  if (!main) return
+  const previous = main.scrollHeight - main.scrollTop
+  follow.value = false
+  historyStart.value = historyWindow(turns.value, historyStart.value, focusMode.value === 'compact')
+  await nextTick()
+  if (!disposed) main.scrollTop = main.scrollHeight - previous - main.clientHeight * 0.6
+}
+function locate(kind: 'report' | 'step' | 'turn', index: number, match = '') {
+  if (index < 0) return
+  hide()
+  follow.value = false
+  // 远距离定位只挂载命中点前后的记录，不渲染到末尾的全部对话。
+  if (index < historyStart.value || index >= (historyEnd.value ?? turns.value.length)) {
+    const compact = focusMode.value === 'compact'
+    historyStart.value = historyWindow(turns.value, index, compact)
+    const end = historyWindow(turns.value, index + 1, compact, true)
+    historyEnd.value = end < turns.value.length ? end : undefined
+  }
+  nextTick(() => {
+    if (disposed) return
+    const e = document.getElementById(kind + '-' + index)
+    if (!e) return
+    if (e instanceof HTMLDetailsElement) e.open = true
+    let target = e
+    if (match) {
+      const walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const offset = node.textContent?.indexOf(match) ?? -1
+        if (offset < 0 || !node.parentElement) continue
+        target = node.parentElement
+        const fold = target.closest('details')
+        if (fold) fold.open = true
+        if (target.tagName === 'PRE') {
+          const range = document.createRange()
+          range.setStart(node, offset)
+          range.setEnd(node, offset + match.length)
+          target.scrollTop += range.getBoundingClientRect().top - target.getBoundingClientRect().top - target.clientHeight / 2
+        }
+        break
+      }
+      target.classList.add('found-turn')
+      window.setTimeout(() => target.classList.remove('found-turn'), 1800)
+    }
+    target.scrollIntoView({ block: 'center' })
+    checkScroll()
+  })
+}
+function openHit(index: number, match: string) {
+  const kind = turns.value[index]?.kind
+  if (kind === 'tool' && focusMode.value === 'compact') focusMode.value = 'standard'
+  locate(kind === 'report' ? 'report' : kind === 'tool' ? 'step' : 'turn', index, match)
+}
 watch(
-  () => [turns.value.length, liveText.value, pending.value?.callId],
+  [() => turns.value.length, liveText, () => pending.value?.callId],
   () => {
     if (!sid) return
     if (!follow.value) newer.value = true
-    else if (main && main.scrollHeight - main.clientHeight > 85) nextTick(jump)
+    else followBottom()
   },
   { flush: 'post' }
 )
@@ -611,27 +741,26 @@ onMounted(() => {
   main = area.value?.querySelector('main') || undefined
   main?.addEventListener('scroll', checkScroll, { passive: true })
   if (sid && main) {
-    observer = new ResizeObserver(() => {
-      if (follow.value && main && main.scrollHeight - main.clientHeight > 85) jump()
-    })
+    observer = new ResizeObserver(followBottom)
     observer.observe(main)
-    nextTick(() => {
-      if (main && main.scrollHeight - main.clientHeight > 85) jump()
-    })
+    followBottom()
   }
 })
-onBeforeRouteLeave(() => {
+function confirmLeavingDraft() {
   if (!auth.value || opening) return true
   if (busy.value || progress.value || enhancing.value || deciding.value) {
     tell('请等待当前请求完成')
     return false
   }
   if (question.value.trim() || files.value.length)
-    return ask('离开当前草稿？', '未发送的内容不会自动提交，离开将清空草稿。', '离开')
+    return ask('离开当前草稿？', '文字草稿仅保留到退出账号或关闭应用，返回同一目标或会话时恢复。附件需重新选择。', '离开')
   return true
-})
+}
+onBeforeRouteLeave(confirmLeavingDraft)
+onBeforeRouteUpdate(confirmLeavingDraft)
 onBeforeUnmount(() => {
   disposed = true
+  cancelAnimationFrame(frame)
   observer?.disconnect()
   main?.removeEventListener('scroll', checkScroll)
 })
@@ -712,9 +841,7 @@ onBeforeUnmount(() => {
           <div class="hero-slot" id="ai-hero-slot"></div>
           <div class="section-heading">
             <h2>常用运维任务</h2>
-            <button class="text-link release-link" v-if="current" :disabled="locked" @click="show('release')">
-              AI 编排项目上线
-            </button>
+            <span class="scene-note">仅填入草稿</span>
             <button class="text-link" :aria-expanded="more" @click="more = !more">
               {{ more ? '收起场景' : '全部场景' }}<I :name="more ? 'chevron-up' : 'chevron-down'" :n="14" />
             </button>
@@ -739,12 +866,14 @@ onBeforeUnmount(() => {
               >
                 <path v-for="d in s.paths" :d="d" />
               </svg>
-              <span class="grow"
-                ><strong>{{ s.label }}</strong
-                ><small>{{ s.detail }}</small></span
-              ><I name="chevron-right" :n="13" />
+              <strong>{{ s.label }}</strong>
+              <span class="scene-kind" :class="{ 'change-task': s.deploy }">{{ s.deploy ? '部署' : '只读' }}</span>
+              <small>{{ s.detail }}</small>
             </button>
           </div>
+          <button class="release-link" v-if="current" :disabled="locked" @click="show('release')">
+            <I name="rocket" :n="18" />AI 编排项目上线<I name="chevron-right" :n="15" />
+          </button>
         </section>
         <HostRings
           :host="monitor"
@@ -781,23 +910,30 @@ onBeforeUnmount(() => {
               <I name="list-check" :n="15" />执行记录 {{ tools.length }}
             </button>
             <button
-              v-if="turns.some((t) => t.kind === 'report')"
+              v-if="latestReport >= 0"
               class="text-link"
-              @click="locate('report-' + turns.map((t) => t.kind).lastIndexOf('report'))"
+              @click="locate('report', latestReport)"
             >
               结论 <I name="arrow-down" :n="13" />
             </button>
           </div>
         </div>
+        <button v-if="historyStart" class="text-link full load-older" @click="loadEarlier">
+          <I name="chevron-up" :n="15" />加载更早记录（剩余 {{ historyStart }} 条）
+        </button>
         <ChatThread
           :turns="turns"
+          :start="historyStart"
+          :end="historyEnd"
+          :last="latestReport"
+          @later="loadLater"
           :format="focusMode"
           :pending="pending"
           :running="running"
           :busy="locked"
           :team="!!auth?.enterprise"
           :host="targetLabel"
-          :text="liveText"
+          :text="historyEnd ? '' : liveText"
           :step="step"
           :fallback="fallback"
           :elapsed="elapsed"
@@ -810,8 +946,9 @@ onBeforeUnmount(() => {
         <div class="my-msg" role="status" v-if="outgoing">
           {{ outgoing }}<small class="block">发送中…</small>
         </div>
-        <button v-if="newer" class="newer" @click="jump">
-          有新消息 · 查看最新 <I name="arrow-down" :n="14" />
+        <button v-if="!follow" class="newer" @click="jump">
+          <I name="arrow-down" :n="15" />
+          {{ pending ? '查看待确认操作' : newer ? '有新消息 · 查看最新' : '回到最新' }}
         </button>
         <p v-if="held" class="inline-notice">
           操作回执待核对，勿重复提交。<button class="text-link" @click="reload">核对记录</button>
@@ -850,8 +987,9 @@ onBeforeUnmount(() => {
         @send="send"
         @stop="decide('stop')"
         @enhance="enhance"
+        @retry-parsing="retryParsing"
         @remove="files.splice($event, 1)"
-        @scene="selectScene"
+        @scene="selectScene($event, true)"
       />
     </Teleport>
     <input
@@ -863,13 +1001,14 @@ onBeforeUnmount(() => {
       accept=".txt,.log,.conf,.cfg,.ini,.yaml,.yml,.json,.xml,.md,.csv,.env,.sh,.py,.js,.ts,.java,.sql,.html,.rtf,.doc,.docx,.pdf,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.zip,.rar,.7z,.tar,.gz,.png,.jpg,.jpeg,.webp,.gif"
     />
     <AiSheet v-if="panel" :key="panel" :title="sheetTitle[panel]" @close="hide">
-      <label class="search" v-if="['expert', 'history', 'target'].includes(panel)"
+      <label class="search" v-if="['expert', 'history', 'target', 'find'].includes(panel)"
         ><I name="search" :n="17" /><input
           type="search"
           v-model="filter"
-          :aria-label="'搜索' + sheetTitle[panel]"
+          :aria-label="panel === 'find' ? '会话关键词' : '搜索' + sheetTitle[panel]"
+          :maxlength="panel === 'find' ? 120 : undefined"
           :placeholder="
-            panel === 'target' ? '搜索主机、地址或分组' : panel === 'history' ? '搜索会话或主机' : '搜索专家'
+            panel === 'find' ? '搜索提问、回答、命令与报告' : panel === 'target' ? '搜索主机、地址或分组' : panel === 'history' ? '搜索会话或主机' : '搜索专家'
           "
       /></label>
       <template v-if="panel === 'target'">
@@ -878,7 +1017,7 @@ onBeforeUnmount(() => {
           <button class="text-link" @click="sync" :disabled="refreshing">刷新</button>
         </div>
         <button
-          v-for="h in visibleHosts"
+          v-for="h in visibleHosts.slice(0, sheetLimit)"
           :key="h.id"
           class="pick-row"
           :class="{ active: same(h.id, target) }"
@@ -888,6 +1027,9 @@ onBeforeUnmount(() => {
             ><b>{{ h.name }}</b
             ><small class="block">{{ h.host }}:{{ h.port }} · {{ h.env || '未标环境' }}</small></span
           ><I v-if="same(h.id, target)" name="check" :n="16" />
+        </button>
+        <button v-if="visibleHosts.length > sheetLimit" class="text-link full" @click="sheetLimit += 40">
+          加载更多主机（已显示 {{ sheetLimit }} / {{ visibleHosts.length }}）
         </button>
         <p class="ai-muted" v-if="!visibleHosts.length">
           {{ errors.find((e) => e.startsWith('资产')) || '没有匹配的主机' }}
@@ -925,6 +1067,18 @@ onBeforeUnmount(() => {
         </p>
         <button class="pick-row" @click="show('history')"><I name="history" />历史会话</button>
         <button class="pick-row" @click="show('model')"><I name="settings-2" />模型设置</button>
+      </template>
+      <template v-if="panel === 'find'">
+        <p class="ai-muted" role="status">{{ !filter.trim() ? '输入关键词，查找本次会话已保存的内容。' :
+          found.count ? '找到 ' + found.count + ' 条记录，按时间从新到旧排列' : '没有找到匹配的记录' }}</p>
+        <button v-for="hit in found.hits" :key="hit.index" class="pick-row find-row"
+          @click="openHit(hit.index, hit.match)">
+          <span class="grow"><small class="block">{{ hit.label }}</small>{{ hit.before }}<mark>{{ hit.match }}</mark>{{ hit.after }}</span>
+          <I name="chevron-right" :n="16" />
+        </button>
+        <button v-if="found.count > found.hits.length" class="text-link full" @click="sheetLimit += 40">
+          加载更多匹配记录
+        </button>
       </template>
       <template v-if="panel === 'history'">
         <div class="section-heading">
@@ -1090,8 +1244,11 @@ onBeforeUnmount(() => {
         "
       />
       <template v-if="panel === 'more'">
+        <button v-if="sid && turns.length" class="pick-row" @click="show('find')">
+          <I name="search" />查找会话内容
+        </button>
         <button
-          v-if="sid && turns.some((t) => t.kind === 'report')"
+          v-if="sid && latestReport >= 0"
           class="pick-row"
           @click="exportSession(true)"
         >
@@ -1105,6 +1262,9 @@ onBeforeUnmount(() => {
         <button class="pick-row" @click="show('files')"><I name="folder-open" />附件库</button>
         <button class="pick-row" @click="show('expert')"><I name="users-round" />专家团</button>
         <button class="pick-row" @click="show('model')"><I name="settings-2" />模型设置</button>
+        <button v-if="question.trim() || files.length" class="pick-row" :disabled="locked" @click="discardInput">
+          <I name="x" />清空当前草稿
+        </button>
         <button class="pick-row" @click="refreshPage"><I name="refresh-cw" />刷新当前页面</button>
         <button class="pick-row" v-if="current && !sid" @click="show('release')">
           <I name="rocket" />AI 编排项目上线

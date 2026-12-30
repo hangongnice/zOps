@@ -35,6 +35,7 @@ const emit = defineEmits<{
   stop: []
   enhance: []
   remove: [index: number]
+  retryParsing: []
   scene: [s: (typeof opsShortcuts)[number]]
 }>()
 const input = ref<HTMLTextAreaElement>()
@@ -43,14 +44,13 @@ const slash = computed(() =>
     ? opsShortcuts.filter((s) => s.label.includes(text.value.slice(1).trim()))
     : []
 )
-watch(text, async () => {
-  await nextTick()
-  const el = input.value
-  if (el) {
+if (!CSS.supports('field-sizing', 'content')) {
+  watch([input, text], ([el]) => {
+    if (!el) return
     el.style.height = 'auto'
     el.style.height = Math.min(el.scrollHeight, p.chat ? 126 : 170) + 'px'
-  }
-})
+  }, { flush: 'post' })
+}
 defineExpose({
   focus: () => input.value?.focus({ preventScroll: true }),
   focused: () => document.activeElement === input.value
@@ -113,6 +113,10 @@ function append(transcript: string) {
         ><I name="x" :n="14" />
       </button>
       <small v-if="progress">{{ progress }}</small>
+    </div>
+    <div v-if="files.some(f => f.parseStatus === 'UNKNOWN')" class="between parse-recovery">
+      <small role="status">附件解析状态待核对</small>
+      <button class="text-link" :disabled="disabled" @click="emit('retryParsing')">重新核对</button>
     </div>
     <div v-if="slash.length" class="slash">
       <button v-for="s in slash" :key="s.label" @click="emit('scene', s)">

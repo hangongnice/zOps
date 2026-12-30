@@ -4,8 +4,8 @@ import { ask } from '../ui'
 import { routeId } from '../entityId'
 import { imagePreview } from './imagePreview'
 import { contentFingerprint } from '../contentFingerprint'
-import { message } from '../api'
-import type { Attachment } from './runtime'
+import { ApiError, message } from '../api'
+import { shouldPollAttachment, type Attachment } from './runtime'
 
 export function useFiles() {
   const files = ref<Attachment[]>([]),
@@ -13,24 +13,46 @@ export function useFiles() {
     picker = ref<HTMLInputElement>()
   const processing = computed(() => files.value.some((a) => a.parseStatus !== 'OK'))
   let stopped = false,
+    polling = false,
+    failures = 0,
     timer = 0
+  function pending(f: Attachment) {
+    return shouldPollAttachment(f.parseStatus, failures)
+  }
   function schedule() {
     clearTimeout(timer)
-    if (!stopped && files.value.some((f) => ['PARSING', 'STAGING'].includes(f.parseStatus)))
-      timer = window.setTimeout(poll, 2500)
+    if (!stopped && !document.hidden && files.value.some(pending))
+      timer = window.setTimeout(poll, 2500 * 2 ** failures)
   }
   async function poll() {
-    for (const file of files.value.filter((a) => ['PARSING', 'STAGING'].includes(a.parseStatus))) {
+    if (stopped || polling || document.hidden) return
+    polling = true
+    let failed = false
+    for (const file of files.value.filter(pending)) {
       if (stopped) return
       try {
         const fresh = await api().get<Attachment>('/attachments/' + file.id)
-        file.parseStatus = fresh.parseStatus
-      } catch {
-        file.parseStatus = 'UNKNOWN'
+        if (String(fresh?.id) !== String(file.id) || !fresh.parseStatus) throw Error('附件状态不匹配')
+        file.parseStatus = fresh.bound ? 'BOUND' : fresh.parseStatus
+      } catch (e) {
+        if (e instanceof ApiError && [403, 404].includes(e.code)) file.parseStatus = 'MISSING'
+        else {
+          file.parseStatus = 'UNKNOWN'
+          failed = true
+        }
       }
     }
+    polling = false
+    failures = failed ? failures + 1 : 0
     schedule()
   }
+  function retryParsing() {
+    clearTimeout(timer)
+    failures = 0
+    if (files.value.some(pending)) void poll()
+  }
+  window.addEventListener('online', retryParsing)
+  document.addEventListener('visibilitychange', retryParsing)
   function attach(file: Attachment) {
     if (!routeId(file.id) || files.value.length >= 4) {
       tell('每条消息最多添加 4 个有效附件')
@@ -41,12 +63,15 @@ export function useFiles() {
       return
     }
     files.value.push(file)
+    failures = 0
     schedule()
   }
   const abort = new AbortController()
   onScopeDispose(() => {
     stopped = true
     abort.abort()
+    window.removeEventListener('online', retryParsing)
+    document.removeEventListener('visibilitychange', retryParsing)
     clearTimeout(timer)
   })
   async function choose(e: Event) {
@@ -128,5 +153,5 @@ export function useFiles() {
       }
     }
   }
-  return { files, progress, processing, picker, attach, choose }
+  return { files, progress, processing, picker, attach, choose, retryParsing }
 }

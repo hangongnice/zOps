@@ -1,8 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { endpoint, lines, mayReview, statusLabel, reachable, percent, byRisk } from '../src/lib/rules.ts'
+import { endpoint, lines, mayReview, statusLabel, reachable, percent, thresholdGap, byRisk, when } from '../src/lib/rules.ts'
 import { preserveIds } from '../src/lib/entityId.ts'
 import { executionResult } from '../src/lib/auditResult.ts'
+test('list timestamps use the local clock and keep empty and invalid values distinct from epoch zero', () => {
+  for (const value of [null, undefined, '', 'not-a-date']) assert.equal(when(value), '—')
+  for (const value of ['1970-01-01T00:00:00Z', '2026-12-26T11:25:00+08:00']) {
+    assert.equal(when(value), new Date(value).toLocaleString('zh-CN', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+    }))
+  }
+})
+test('阈值差按页面精度显示', () => {
+  const a = { metric: 'disk', value: 92.4, threshold: 85 }
+  assert.equal(thresholdGap(a), '高于阈值 7.4 个百分点')
+  assert.equal(thresholdGap({ ...a, metric: 'cpu', value: 80.04 }), '低于阈值 5 个百分点')
+  for (const edit of [{ threshold: null }, { value: null }, { value: NaN }, { metric: 'load1' },
+    { metric: 'ssh_failures' }, { value: 85.01 }]) assert.equal(thresholdGap({ ...a, ...edit }), '')
+})
 test('workspace origin and prefix', () => {
   assert.equal(
     endpoint('https://ops.example.org:8090/', '/team-edition/'),

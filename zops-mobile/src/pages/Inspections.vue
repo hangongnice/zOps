@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Frame from '../components/Frame.vue'
 import Row from '../components/Row.vue'
-import { api, auth, hostName, hosts, useLoad, tell } from '../lib/state'
+import HostChecklist from '../components/HostChecklist.vue'
+import { api, auth, hostName, hostIndex, useLoad, tell } from '../lib/state'
 import { same, when } from '../lib/rules'
 import { ask } from '../lib/ui'
 import { newRequestId } from '../lib/requestId'
 import { planBody, type Plan } from '../lib/changes'
-import { useWrite, withLock } from '../lib/write'
+import { beforePageChange, useWrite, withLock } from '../lib/write'
 import type { InspectionRun } from '../lib/models'
 const router = useRouter(),
   id = String(useRoute().params.id || ''),
   creating = id === 'new'
 const base = '/inspections/policies'
 const f = ref({ name: '', cronExpr: '0 9 * * *', focus: '', enabled: 0, mailNotify: 0 })
+const initialForm = JSON.stringify(f.value)
 const ids = ref<string[]>([]),
-  filter = ref(''),
   done = ref(false),
   info = ref(''),
   since = ref(0)
@@ -45,14 +46,11 @@ const plan = computed(() => data.value?.plan)
 const writable = computed(
   () => creating || (!!plan.value && plan.value.createdBy === auth.value?.me.username)
 )
-const visible = computed(() =>
-  hosts.value.filter((h) => h.name.toLowerCase().includes(filter.value.trim().toLowerCase()))
-)
-const hidden = computed(() => ids.value.filter((i) => !hosts.value.some((h) => same(h.id, i))))
+const hidden = computed(() => ids.value.filter(i => !hostIndex.value.has(String(i))))
 const payload = () => planBody({ ...f.value, hostIds: ids.value.join(',') })
 const dirty = computed(() => {
   if (!writable.value) return false
-  if (creating) return !!(f.value.name || f.value.focus || ids.value.length)
+  if (creating) return !!ids.value.length || JSON.stringify(f.value) !== initialForm
   try {
     return !!plan.value && JSON.stringify(payload()) !== JSON.stringify(planBody(plan.value))
   } catch {
@@ -60,7 +58,7 @@ const dirty = computed(() => {
   }
 })
 const results = { RUNNING: '运行中', NORMAL: '正常', ABNORMAL: '异常', FAILED: '失败', UNKNOWN: '待核对' }
-onBeforeRouteLeave(
+beforePageChange(
   () =>
     !auth.value ||
     busy.value ||
@@ -103,8 +101,11 @@ function perform(action: 'save' | 'run' | 'remove') {
         )
           throw Error('策略已变化，请重新打开后核对')
         if (action === 'run') {
-          const r = await commit(() => c.post<{ ok: boolean; acceptedAt?: number }>(base + '/' + id + '/run'))
-          if (!r.ok) throw Error('未取得受理回执，请核对记录')
+          const r = await commit(async () => {
+            const receipt = await c.post<{ ok: boolean; acceptedAt?: number }>(base + '/' + id + '/run')
+            if (receipt?.ok !== true) throw Error('未取得受理回执')
+            return receipt
+          })
           since.value = r.acceptedAt || Date.now()
           info.value = '巡检已受理。请刷新下方记录核对执行结果。'
           await records.refresh()
@@ -121,8 +122,8 @@ function perform(action: 'save' | 'run' | 'remove') {
   <Frame
     :title="!id ? '巡检编排' : creating ? '新建巡检策略' : '巡检策略'"
     :loading="loading || busy"
-    :error="readError"
-    :refresh="!id ? () => refresh() : undefined"
+    :error="id && readError ? '巡检策略读取失败：' + readError : readError"
+    :refresh="!id || (!creating && !plan && readError) ? () => refresh() : undefined"
   >
     <template #right
       ><button v-if="!id" class="link" @click="router.push('/inspections/new')">新建策略</button></template
@@ -157,22 +158,16 @@ function perform(action: 'save' | 'run' | 'remove') {
         </div>
         <div class="card">
           <h3>目标主机 · 已选 {{ ids.length }} 台</h3>
-          <input v-model="filter" type="search" aria-label="筛选目标主机" placeholder="按名称筛选" />
           <p v-if="hidden.length" class="chip warn">部分原主机不可见，已暂停编辑。请检查权限。</p>
-          <div class="selection">
-            <label class="check" v-for="h in visible" :key="h.id"
-              ><input v-model="ids" type="checkbox" :value="String(h.id)" />{{ h.name
-              }}<small>{{ h.env }} · #{{ h.id }}</small></label
-            >
-          </div>
+          <HostChecklist v-model="ids" label="筛选目标主机" />
         </div>
         <div class="card">
           <label>Cron 表达式<input v-model="f.cronExpr" maxlength="64" class="mono" /></label>
           <small>按服务端时区运行，支持五段或六段。</small>
           <div class="actions">
-            <button class="link" @click="f.cronExpr = '0 * * * *'">每小时</button
-            ><button class="link" @click="f.cronExpr = '0 9 * * *'">每天 09:00</button
-            ><button class="link" @click="f.cronExpr = '0 9 * * 1-5'">工作日 09:00</button>
+            <button class="link cron-option" :aria-pressed="f.cronExpr === '0 * * * *'" @click="f.cronExpr = '0 * * * *'">每小时</button
+            ><button class="link cron-option" :aria-pressed="f.cronExpr === '0 9 * * *'" @click="f.cronExpr = '0 9 * * *'">每天 09:00</button
+            ><button class="link cron-option" :aria-pressed="f.cronExpr === '0 9 * * 1-5'" @click="f.cronExpr = '0 9 * * 1-5'">工作日 09:00</button>
           </div>
           <label class="check"
             ><input v-model="f.enabled" type="checkbox" :true-value="1" :false-value="0" />启用定时巡检</label
@@ -200,7 +195,7 @@ function perform(action: 'save' | 'run' | 'remove') {
           <h2>运行记录</h2>
           <button class="link" @click="records.refresh()" :disabled="records.loading.value">刷新记录</button>
         </div>
-        <p class="chip bad" v-if="records.error.value">{{ records.error.value }}</p>
+        <p class="chip bad" role="alert" v-if="records.error.value">运行记录读取失败：{{ records.error.value }}</p>
         <div class="card" v-for="r in records.data.value" :key="r.id">
           <div class="between">
             <b>{{ hostName(r.hostId) }}</b
@@ -210,7 +205,7 @@ function perform(action: 'save' | 'run' | 'remove') {
           <p>{{ r.summary }}</p>
           <button v-if="r.sessionId" class="link" @click="router.push('/ai/' + r.sessionId)">查看会话</button>
         </div>
-        <p v-if="!records.loading.value && !records.data.value?.length" class="empty">暂无运行记录</p>
+        <p v-if="records.data.value?.length === 0" class="empty">暂无运行记录</p>
       </template>
     </template>
     <template #bottom v-if="id && writable">

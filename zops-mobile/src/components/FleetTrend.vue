@@ -31,7 +31,7 @@ const stale = computed(() => !hours.value && latest.value && end.value - Date.pa
 const series = computed(() => metrics.filter(m => !hidden.value.includes(m.key)).map(m => ({
   ...m, paths: lines((data.value?.points || []).map(p => ({time: Date.parse(p.at), value:p[m.key] ?? null})),start.value,end.value, hours.value ? undefined : gapMs)
 })))
-function clock(t:number) {return new Date(t).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'})}
+const clock = new Intl.DateTimeFormat('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit'}).format
 </script>
 <template>
   <section class="card fleet-trend">

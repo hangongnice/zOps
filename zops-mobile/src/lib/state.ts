@@ -27,9 +27,24 @@ export function tell(s: string) {
 export const auth = shallowRef<{ client: Client; me: MeInfo; enterprise: boolean }>()
 export const team = shallowRef<Team>()
 export const teams = shallowRef<Team[]>([])
+let selectedTeamId: Team['id'] | undefined
+// 网络失败时只保留上次团队编号与角色用于比对，不据此授予权限。
+let verifiedRoles = new Map<string, Team['myRole']>()
+watch(team, (next, previous) => {
+  if (next) selectedTeamId = next.id
+  if (!next || next.myRole !== 'ADMIN' || !same(next.id, previous?.id)) pending.value = undefined
+}, { flush: 'sync' })
 export const pending = ref<number>(),
   unread = ref<number>(),
   epoch = ref(0)
+export const resumed = ref(0)
+let unreadRequest = 0
+export async function refreshUnread() {
+  const c = api()
+  const request = ++unreadRequest
+  const next = await c.get<{ count: number }>('/notifications/unread-count')
+  if (c.active && request === unreadRequest) unread.value = next.count
+}
 export const hostScroll = ref(0)
 export const search = ref(''),
   filter = ref('全部')
@@ -37,15 +52,25 @@ export const feed = shallowRef<AlertItem[]>([])
 export const activeAlert = shallowRef<AlertItem>()
 export const stats = shallowRef<AlertStats>()
 export const fleet = shallowRef<MonitorSummary>()
+// 只供首页和列表回看，业务操作只能读取实时 fleet 与 hosts。
+type Snapshot = { hosts: HostSummary[]; time: string }
+export const hostSnapshot = shallowRef<Snapshot>()
+let verifiedSnapshot: Snapshot | undefined
 export const hosts = shallowRef<Host[]>([])
 export const updated = ref('')
 export const errors = ref<string[]>([])
 export const refreshing = ref(false)
+export const hostIndex = computed(() => new Map(hosts.value.map(h => [String(h.id), h])))
+export const liveHosts = computed(() => {
+  const index = new Map<string, HostSummary>()
+  for (const h of fleet.value?.hosts ?? []) index.set(String(h.hostId), h)
+  return index
+})
 export const hostName = (id: unknown) =>
-  fleet.value?.hosts.find((h) => same(h.hostId, id))?.name ||
-  hosts.value.find((h) => same(h.id, id))?.name ||
+  liveHosts.value.get(String(id))?.name ||
+  hostIndex.value.get(String(id))?.name ||
   '主机 #' + id
-export const env = (h: HostSummary) => hosts.value.find((t) => same(t.id, h.hostId))?.env
+export const env = (h: HostSummary) => hostIndex.value.get(String(h.hostId))?.env
 export const api = () => {
   if (!auth.value) throw Error('请重新登录')
   return auth.value.client
@@ -55,6 +80,9 @@ export function reset() {
   auth.value?.client.end()
   auth.value = undefined
   team.value = undefined
+  selectedTeamId = undefined
+  verifiedRoles.clear()
+  verifiedSnapshot = hostSnapshot.value = undefined
   teams.value = []
   pending.value = unread.value = undefined
   hosts.value = []
@@ -76,6 +104,10 @@ export async function sync() {
   const version = ++serial,
     c = api(),
     fail: string[] = []
+  const previous = verifiedSnapshot
+  let monitorOffline = false, scopeChanged = false
+  let nextRoles = verifiedRoles
+  let assetsVerified = false, teamsVerified = !auth.value.enterprise
   refreshing.value = true
   async function read<T>(name: string, task: Promise<T>, set: (v: T | undefined) => void) {
     try {
@@ -83,6 +115,12 @@ export async function sync() {
       if (version === serial) set(v)
     } catch (e) {
       if (version === serial) {
+        const transient = !(e instanceof ApiError) || e.code >= 500 || e.code === 408 || e.code === 429
+        if (name === '监控') monitorOffline = transient
+        if (!transient && ['监控', '资产', '团队'].includes(name)) {
+          scopeChanged = true
+          verifiedSnapshot = hostSnapshot.value = undefined
+        }
         set(undefined)
         fail.push(name + ' · ' + message(e))
       }
@@ -90,10 +128,14 @@ export async function sync() {
   }
   await Promise.all([
     read('监控', c.get<MonitorSummary>('/monitor/summary'), (v) => {
+      if (v) hostSnapshot.value = undefined
       fleet.value = v
       updated.value = v ? new Date().toLocaleTimeString('zh-CN', { hour12: false }) : ''
     }),
-    read('资产', c.get<Host[]>('/hosts'), (v) => (hosts.value = v || [])),
+    read('资产', c.get<Host[]>('/hosts'), (v) => {
+      assetsVerified = !!v
+      hosts.value = v || []
+    }),
     read(
       '告警',
       c.get<AlertItem[]>('/alerts/overview').catch(async e => {
@@ -101,17 +143,37 @@ export async function sync() {
         const old = await Promise.all(['open', 'ack'].map(s => c.get<AlertItem[]>('/alerts?limit=100&status=' + s)))
         return old.flat().sort(byRisk).slice(0, 3)
       }),
-      (v) => (feed.value = v ?? [])
+      (v) => (feed.value = v ? [...v].sort(byRisk) : [])
     ),
     read('告警统计', c.get<AlertStats>('/alerts/stats'), (v) => (stats.value = v)),
-    read('消息', c.get<{ count: number }>('/notifications/unread-count'), (v) => (unread.value = v?.count)),
+    refreshUnread().catch(e => { if (version === serial) fail.push('消息 · ' + message(e)) }),
     auth.value.enterprise &&
       read('团队', c.get<Team[]>('/teams/my'), (v) => {
+        if (v) {
+          teamsVerified = true
+          const roles = new Map(v.map(t => [String(t.id), t.myRole]))
+          for (const [id, role] of verifiedRoles)
+            if (!roles.has(id) || roles.get(id) !== role) scopeChanged = true
+          nextRoles = roles
+          if (scopeChanged) verifiedSnapshot = hostSnapshot.value = undefined
+        }
         teams.value = v || []
-        team.value = teams.value.find((t) => same(t.id, team.value?.id)) || teams.value[0]
+        team.value = selectedTeamId == null ? teams.value[0] : teams.value.find(t => same(t.id, selectedTeamId))
+        if (v && selectedTeamId != null && !team.value) {
+          scopeChanged = true
+          fail.push('团队 · 原团队已不可用，请重新选择团队')
+        }
       })
   ])
   if (version !== serial) return
+  verifiedRoles = nextRoles
+  // 只有经过资产和团队核对的同步才能建立快照，网络失败不改变其原始采集时间。
+  const source = fleet.value && assetsVerified && teamsVerified
+    ? { hosts: fleet.value.hosts, time: updated.value }
+    : monitorOffline && !scopeChanged ? previous : undefined
+  const rows = assetsVerified ? source?.hosts.filter(h => hostIndex.value.has(String(h.hostId))) : source?.hosts
+  verifiedSnapshot = source && rows?.length ? { hosts: rows, time: source.time } : undefined
+  hostSnapshot.value = fleet.value ? undefined : verifiedSnapshot
   if (team.value?.myRole === 'ADMIN')
     await read(
       '审批',

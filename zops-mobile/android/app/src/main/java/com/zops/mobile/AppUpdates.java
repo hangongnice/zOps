@@ -1,6 +1,7 @@
 package com.zops.mobile;
 
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -52,14 +53,15 @@ public class AppUpdates extends Plugin {
 
     private static URL index(String origin) throws Exception {
         URL url=new URL(origin);
-        boolean local="127.0.0.1".equals(url.getHost())&&"http".equals(url.getProtocol());
+        boolean local="127.0.0.1".equals(url.getHost())&&"http".equals(url.getProtocol())
+                &&android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted();
         if((!local&&!"https".equals(url.getProtocol()))||url.getHost().isEmpty()||url.getUserInfo()!=null
                 ||url.getQuery()!=null||url.getRef()!=null||!url.getPath().matches("/?"))throw new IOException();
         // This host sets a long cache lifetime for /assets/. Only the versioned APK is immutable.
         return new URL(url,CHANNEL+"latest.json?t="+System.currentTimeMillis());
     }
 
-    private static HttpURLConnection connect(URL url) throws IOException {
+    private static HttpURLConnection connect(URL url,long offset,long size) throws IOException {
         HttpURLConnection c=(HttpURLConnection)url.openConnection();
         c.setUseCaches(false);
         c.setInstanceFollowRedirects(false);
@@ -67,9 +69,17 @@ public class AppUpdates extends Plugin {
         c.setReadTimeout(30000);
         c.setRequestProperty("Cache-Control","no-cache");
         c.setRequestProperty("Accept-Encoding","identity");
+        if(offset>0)c.setRequestProperty("Range","bytes="+offset+"-");
         try{
-            if(c.getResponseCode()!=200)throw new IOException();
-            return c;
+            int status=c.getResponseCode();
+            if(status==200)return c;
+            if(offset>0&&(status==206||status==416)){
+                String range="bytes "+offset+"-"+(size-1)+"/"+size;
+                if(status==206&&range.equals(c.getHeaderField("Content-Range")))return c;
+                c.disconnect();
+                return connect(url,0,size);
+            }
+            throw new IOException();
         }catch(IOException e){c.disconnect();throw e;}
     }
     private PackageInfo installed() throws Exception {
@@ -83,12 +93,16 @@ public class AppUpdates extends Plugin {
     }
     private File cache(){return new File(getContext().getCacheDir(),"zops-update.apk");}
 
+    private File partial(Release r){
+        return new File(getContext().getCacheDir(),"zops-update-"+r.hash+".part");
+    }
+
     @PluginMethod public void check(PluginCall call){
         io.execute(()->{
             latest=null;
             try{
                 URL source=index(call.getString("origin",""));
-                HttpURLConnection c=connect(source);
+                HttpURLConnection c=connect(source,0,0);
                 ByteArrayOutputStream output=new ByteArrayOutputStream();
                 try(InputStream in=c.getInputStream()){
                     byte[] buf=new byte[4096];
@@ -103,11 +117,15 @@ public class AppUpdates extends Plugin {
                 JSObject info=new JSObject();
                 info.put("current",current.versionName);
                 info.put("available",r.version>version(current));
+                File part=partial(r);
+                File[] old=getContext().getCacheDir().listFiles((dir,name)->name.matches("zops-update-[a-fA-F0-9]{64}[.]part"));
+                if(old!=null)for(File file:old)if(!file.equals(part)||r.version<=version(current))file.delete();
                 if(r.version>version(current)){
                     info.put("version",r.name);
                     info.put("bytes",r.size);
                     info.put("notes",r.notes);
                     info.put("sha256",r.hash);
+                    if(part.length()>0&&part.length()<r.size)info.put("resumeBytes",part.length());
                     latest=r;
                 }else cache().delete();
                 call.resolve(info);
@@ -129,15 +147,20 @@ public class AppUpdates extends Plugin {
         PackageInfo apk=getContext().getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(),FLAGS);
         if(apk==null||!local.packageName.equals(apk.packageName)||!r.name.equals(apk.versionName)
                 ||version(apk)!=r.version||r.version<=version(local))throw new IOException();
+        if(apk.applicationInfo==null||((getContext().getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)==0
+                &&(apk.applicationInfo.flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0))throw new IOException();
         Signature[] expected=signers(local);
         if(expected==null||expected.length==0||!Arrays.equals(expected,signers(apk)))throw new IOException();
     }
 
     private void fetch(File file,Release r)throws IOException{
-        HttpURLConnection c=connect(r.url);
-        long total=0;
-        int previous=-1;
-        try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
+        long offset=file.length();
+        if(offset>=r.size)offset=0;
+        HttpURLConnection c=connect(r.url,offset,r.size);
+        try(InputStream in=c.getInputStream();
+            OutputStream out=new FileOutputStream(file,c.getResponseCode()==206)){
+            long total=c.getResponseCode()==206?offset:0;
+            int previous=-1;
             byte[] buf=new byte[65536];int n;
             while((n=in.read(buf))!=-1){
                 total+=n;
@@ -164,7 +187,20 @@ public class AppUpdates extends Plugin {
                     try{verify(file,r);}
                     catch(Exception stale){if(!file.delete())throw new IOException();}
                 }
-                if(!file.exists()){fetch(file,r);verify(file,r);}
+                if(!file.exists()){
+                    File part=partial(r);
+                    try{fetch(part,r);}
+                    catch(IOException interrupted){
+                        if(part.length()>0&&part.length()<r.size){
+                            call.reject("下载中断，已保留进度。请检查网络后重试。");
+                            return;
+                        }
+                        part.delete();
+                        throw interrupted;
+                    }
+                    if(!part.renameTo(file))throw new IOException();
+                    verify(file,r);
+                }
             }catch(Exception e){
                 file.delete();
                 call.reject("更新包下载或校验失败，原版本未修改。请重新检查更新。");

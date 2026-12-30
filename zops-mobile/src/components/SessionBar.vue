@@ -33,14 +33,18 @@ function activate(id: string, current?: string) {
   overflow-x: auto;
   gap: 7px;
   flex: none;
+  margin-block: 6px;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
 button {
   flex: none;
+  scroll-snap-align: start;
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 6px 10px;
   color: var(--ink);
   border: 1px solid var(--line);
@@ -52,4 +56,8 @@ b {
 button:not(.picked) {
   background: var(--paper);
 }
+button.picked { color: var(--accent); }
+button:active:not(.picked) { background: var(--soft); }
+button svg { color: var(--accent); }
+.term .session-bar { margin-block: 0 5px; }
 </style>

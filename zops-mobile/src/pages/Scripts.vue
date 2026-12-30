@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { routeId } from '../lib/entityId'
 import type { ScriptItem, ScriptRunResult } from '../lib/opsModels'
 import { api, auth, hostName, hosts, teams, useLoad } from '../lib/state'
 import { same, when } from '../lib/rules'
 import { ask } from '../lib/ui'
-import { useWrite, withLock } from '../lib/write'
+import { beforePageChange, useWrite, withLock } from '../lib/write'
 import Frame from '../components/Frame.vue'
 import I from '../components/I.vue'
 import Row from '../components/Row.vue'
@@ -49,7 +49,7 @@ const scripts = computed(
 )
 const dirty = computed(() => JSON.stringify(form.value) !== initial.value)
 const selected = computed(() => hosts.value.find((h) => same(h.id, target.value)))
-onBeforeRouteLeave(
+beforePageChange(
   () =>
     !auth.value ||
     !editing ||
@@ -102,7 +102,11 @@ function action(kind: 'save' | 'delete' | 'clone' | 'run') {
       out.value = undefined
       const result = await withLock('HOST', h.id, label, async () => {
         await fresh()
-        return commit(() => c.post<ScriptRunResult>('/hosts/' + h.id + '/scripts/' + id + '/run', {}, 60000))
+        return commit(async () => {
+          const receipt = await c.post<ScriptRunResult>('/hosts/' + h.id + '/scripts/' + id + '/run', {}, 60000)
+          if (!receipt) throw Error('脚本执行回执缺失')
+          return receipt
+        })
       })
       out.value = { ...result, host: h.name }
       if (result.exitCode == null || result.exitCode === -1) uncertain.value = true
@@ -110,9 +114,11 @@ function action(kind: 'save' | 'delete' | 'clone' | 'run') {
     }
     await fresh()
     if (kind === 'clone') {
-      const copy = await commit(() => c.post<ScriptItem>(path + '/clone'))
-      if (!routeId(copy?.id)) throw Error('复制结果待核对，请检查个人库')
-      destination = '/scripts/' + copy.id
+      await commit(async () => {
+        const copy = await c.post<ScriptItem>(path + '/clone')
+        if (!routeId(copy?.id)) throw Error('复制结果待核对')
+        destination = '/scripts/' + copy.id
+      })
     } else if (kind === 'delete') await commit(() => c.remove(path))
     else if (creating) await commit(() => c.post('/scripts', { ...body, visibility: 'PRIVATE' }))
     else await commit(() => c.put(path, body))
@@ -150,7 +156,7 @@ function action(kind: 'save' | 'delete' | 'clone' | 'run') {
           placeholder="搜索名称、说明或分组"
           aria-label="搜索脚本"
       /></label>
-      <div class="tabs">
+      <div class="tabs state-switch">
         <button
           class="tab"
           v-for="k in ['全部', '个人', '团队', '内置']"
@@ -215,9 +221,10 @@ function action(kind: 'save' | 'delete' | 'clone' | 'run') {
             <option v-for="h in hosts" :value="String(h.id)">{{ h.name }} · {{ h.env || '#' + h.id }}</option>
           </select></label
         >
-        <p class="sub">仅运行平台允许的只读脚本，操作将记入审计。</p>
+        <p class="chip script-notice">仅运行平台允许的只读脚本，操作将记入审计。</p>
       </div>
-      <div v-if="out" class="card">
+      <div v-if="out" class="card script-result">
+        <div class="sub muted">执行结果</div>
         <div class="between">
           <h3>{{ out.host }}</h3>
           <span class="badge" :class="uncertain ? 'amber' : out.success ? 'green' : 'red'">{{

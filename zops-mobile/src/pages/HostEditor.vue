@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, auth, teams, tell, sync, useLoad } from '../lib/state'
 import { ask } from '../lib/ui'
 import { same } from '../lib/rules'
 import { hostBody, draft, checkHost } from '../lib/changes'
 import type { Host } from '../lib/models'
-import { useWrite, withLock } from '../lib/write'
+import { beforePageChange, useWrite, withLock } from '../lib/write'
 import Frame from '../components/Frame.vue'
+import I from '../components/I.vue'
 const router = useRouter(),
   id = String(useRoute().params.id || ''),
   path = '/hosts/' + id
@@ -34,7 +35,7 @@ watch([identity, () => f.value.authType], () => {
   feedback.value = ''
 })
 const dirty = computed(() => JSON.stringify(draft(original.value)) !== JSON.stringify(f.value))
-onBeforeRouteLeave(
+beforePageChange(
   () =>
     !auth.value ||
     done.value ||
@@ -180,6 +181,7 @@ if (useRoute().query.verify === '1') {
   <Frame :title="id ? '编辑主机' : '新建主机'" :loading="loading || busy" :error="loadError">
     <fieldset class="stack" v-if="!id || original" :disabled="busy || done || uncertain">
       <section class="card stack">
+        <h3 class="form-title"><I name="server" :n="18" />连接信息</h3>
         <label>主机名称<input v-model="f.name" maxlength="64" placeholder="便于辨认的名称" /></label>
         <label
           >IP 或域名<input
@@ -206,6 +208,7 @@ if (useRoute().query.verify === '1') {
         >
       </section>
       <section class="card stack">
+        <h3 class="form-title"><I name="key-round" :n="18" />SSH 认证</h3>
         <label
           >认证方式<select v-model="f.authType">
             <option value="PASSWORD">密码</option>
@@ -259,6 +262,7 @@ if (useRoute().query.verify === '1') {
         >
       </section>
       <section class="card stack">
+        <h3 class="form-title"><I name="tags" :n="18" />资产信息</h3>
         <div class="grid two">
           <label>环境<input v-model="f.env" maxlength="32" /></label
           ><label>机房<input v-model="f.room" maxlength="64" /></label>

@@ -41,6 +41,13 @@ export function mayReview(item: TeamApproval, user: EntityId, team: EntityId, ro
 }
 export const percent = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? '—' : +n.toFixed(1) + '%'
+// 与页面上的百分比使用相同精度。告警状态和严重级别仍取自服务端。
+export function thresholdGap({metric, value, threshold}: AlertItem) {
+  if (!['cpu', 'mem', 'disk'].includes(metric) || value == null || threshold == null ||
+    !Number.isFinite(value) || !Number.isFinite(threshold)) return ''
+  const delta = +(Number(value.toFixed(1)) - Number(threshold.toFixed(1))).toFixed(1)
+  return delta ? (delta > 0 ? '高于' : '低于') + '阈值 ' + Math.abs(delta) + ' 个百分点' : ''
+}
 export function measure(a: AlertItem, n: number | null) {
   return n == null
     ? '—'
@@ -57,16 +64,19 @@ export const metricName = (m: string) =>
       string
     >
   )[m] ?? m
-export const when = (s?: string | null) =>
-  s && Number.isFinite(Date.parse(s))
-    ? new Date(s).toLocaleString('zh-CN', {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      })
-    : '—'
+let dateTime: Intl.DateTimeFormat | undefined
+export function when(s?: string | null) {
+  const time = s ? Date.parse(s) : NaN
+  if (!Number.isFinite(time)) return '—'
+  dateTime ??= new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+  })
+  return dateTime.format(time)
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { dateTime = undefined })
+}
+
 export function lines(points: { time: number; value: number | null }[], start: number, end: number, gapLimit?: number) {
   const timed = points.filter((p) => p.time >= start && p.time <= end).sort((a, b) => a.time - b.time)
   const steps = timed

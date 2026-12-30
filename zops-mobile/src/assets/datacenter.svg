@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 320 176" fill="none">
+  <defs>
+    <linearGradient id="top" x2=".8" y2="1"><stop stop-color="#efffff"/><stop offset="1" stop-color="#6cafff"/></linearGradient>
+    <linearGradient id="front"><stop stop-color="#549bff"/><stop offset="1" stop-color="#2862dc"/></linearGradient>
+    <linearGradient id="side"><stop stop-color="#163da6"/><stop offset="1" stop-color="#3675eb"/></linearGradient>
+    <linearGradient id="wire"><stop stop-color="#3c81ff" stop-opacity="0"/><stop offset=".6" stop-color="#5ceae9"/><stop offset="1" stop-color="#b3ffea"/></linearGradient>
+    <radialGradient id="aura"><stop stop-color="#388fff"/><stop offset="1" stop-color="#2361f0" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="62" height="32" patternUnits="userSpaceOnUse">
+      <path d="M0 0 62 32M62 0 0 32" stroke="#7dbaff" stroke-opacity=".23" stroke-width=".8"/>
+      <circle cx="31" cy="16" r="1" fill="#a4dbff" opacity=".5"/>
+    </pattern>
+    <g id="rack" stroke-linejoin="round" stroke-width=".9">
+      <path d="M-46 0 0 23V43L-46 20Z" fill="url(#front)" stroke="#78beff"/>
+      <path d="M46 0 0 23V43L46 20Z" fill="url(#side)" stroke="#5299ff"/>
+      <path d="M-46 0 0-23 46 0 0 23Z" fill="url(#top)" stroke="#c9f7ff"/>
+      <path d="M-40 8 -6 25V35L-40 18Z" fill="#102f82"/>
+      <path d="m-36 14 15 7.5" stroke="#69ffda" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="-12" cy="27" r="1.8" fill="#bffff0"/>
+      <path d="M8 32 39 16" stroke="#1c46ad" stroke-width="5"/>
+      <path d="M8 30 39 14" stroke="#8ec6ff"/>
+    </g>
+    <g id="unit">
+      <use xlink:href="#rack" y="50"/>
+      <use xlink:href="#rack" y="25"/>
+      <use xlink:href="#rack"/>
+      <path d="M-24 0 0-12 24 0 0 12Z" fill="#407df7" stroke="#f2ffff"/>
+      <path d="M-13 0 0-6.5 13 0 0 6.5Z" fill="#a5ffef"/>
+    </g>
+    <g id="point"><circle r="8" fill="#5effdf" opacity=".18"/><circle r="3" fill="#9affed"/></g>
+  </defs>
+  <ellipse cx="204" cy="91" rx="151" ry="106" fill="url(#aura)"/>
+  <path d="M0 0H320V176H0Z" fill="url(#grid)"/>
+  <g stroke="url(#wire)" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M0 74 92 121 143 95 224 137 330 82M39 184 141 132 248 186M18 128 73 157 142 121 98 98 163 65M196 96 267 59 322 87M213 144 255 165 330 126"/>
+  </g>
+  <use xlink:href="#point" x="92" y="121"/><use xlink:href="#point" x="255" y="165"/>
+  <use xlink:href="#point" x="267" y="59"/><use xlink:href="#point" x="73" y="157"/>
+  <use xlink:href="#unit" transform="translate(285 76) scale(.61)"/>
+  <use xlink:href="#unit" transform="translate(128 69) scale(.52)"/>
+  <path d="M134 120 205 84 276 120 205 157Z" fill="#2957c9" stroke="#82efff" stroke-width="1.7"/>
+  <path d="M134 120 205 157 276 120V126L205 163 134 126Z" fill="#153483" stroke="#428efe"/>
+  <use xlink:href="#unit" transform="translate(205 42) scale(1.1)"/>
+  <g stroke="#70ffda" stroke-width="1.2" stroke-dasharray="3 4">
+    <path d="M205 42V0M128 69V36M285 76V32"/>
+  </g>
+  <use xlink:href="#point" x="205" y="12"/><use xlink:href="#point" x="128" y="36"/><use xlink:href="#point" x="285" y="32"/>
+</svg>

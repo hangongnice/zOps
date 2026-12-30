@@ -67,9 +67,33 @@ function splitCells(line: string): Inline[][] {
 }
 
 export function parseMarkdown(src: string): Block[] {
+  return parseLines((src ?? '').replace(/\r\n/g, '\n').split('\n'))
+}
+
+// 只有围栏和计划之外、已经换行的空行才是不会随下一片文本改变的分界。
+export function createStreamParser() {
+  let prefix = ''
+  const complete: Block[] = []
+  return (src: string) => {
+    const normalized = src.replace(/\r\n/g, '\n')
+    if (!normalized.startsWith(prefix)) {
+      prefix = ''
+      complete.length = 0
+    }
+    const lines = normalized.slice(prefix.length).split('\n')
+    const stable = { rows: 0, count: 0 }
+    const tail = parseLines(lines, stable)
+    const result = complete.concat(tail)
+    if (stable.rows) {
+      prefix += lines.slice(0, stable.rows).join('\n') + '\n'
+      complete.push(...tail.slice(0, stable.count))
+    }
+    return result
+  }
+}
+
+function parseLines(lines: string[], stable?: { rows: number; count: number }): Block[] {
   const blocks: Block[] = []
-  const source = src === undefined || src === null ? '' : src
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
   let i = 0
   let deploymentPlan = false
 
@@ -78,6 +102,10 @@ export function parseMarkdown(src: string): Block[] {
 
     if (!line.trim()) {
       i++
+      if (stable && i < lines.length && !deploymentPlan) {
+        stable.rows = i
+        stable.count = blocks.length
+      }
       continue
     }
 

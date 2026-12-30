@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { hostTools, resources } from '../lib/catalog'
 import Frame from '../components/Frame.vue'
 import Trend from '../components/Trend.vue'
 import Row from '../components/Row.vue'
 import I from '../components/I.vue'
-import { activeAlert, api, hosts, env, hostName, sync, tell, useAction, useLoad } from '../lib/state'
+import { activeAlert, api, auth, hosts, resumed, liveHosts, env, hostName, sync, tell, useAction, useLoad } from '../lib/state'
 import type { AlertItem, MonitorSummary } from '../lib/models'
 import { byRisk, metricName, percent, reachable, statusLabel, same, when } from '../lib/rules'
 const route = useRoute(),
@@ -33,9 +33,25 @@ const alerts = useLoad(async () =>
 )
 const { run, busy, error: probeError } = useAction()
 const selected = computed(() => alerts.data.value?.find((a) => a.metric === metric.value))
+const revision = ref(0)
+let pendingResume = false
+watch(resumed, () => {
+  pendingResume = true
+  reconcile()
+})
+watch([loading, busy], reconcile)
+function reconcile() {
+  if (!pendingResume || loading.value || busy.value || !auth.value) return
+  pendingResume = false
+  h.value = liveHosts.value.get(id)
+  error.value = h.value ? '' : '未能确认主机最新状态，请刷新后重试'
+  revision.value++
+  void alerts.refresh(true)
+}
 function reload() {
-  void refresh()
-  void alerts.refresh()
+  revision.value++
+  void refresh(true)
+  void alerts.refresh(true)
 }
 const asset = computed(() => hosts.value.find(t => same(t.id,id)))
 const pending = computed(() => asset.value?.hostKeyFp === null || asset.value?.hostKeyFp === '')
@@ -67,37 +83,48 @@ function open(a: AlertItem) {
     <template #right
       ><button
         class="link"
-        v-if="hosts.find((t) => same(t.id, id))?.canManage"
+        v-if="asset?.canManage"
         @click="router.push('/host-edit/' + id)"
       >
         编辑
       </button></template
     >
     <template v-if="h">
-      <div class="between">
-        <span class="flex"
-          ><span class="badge" v-if="env(h)">{{ env(h) }}</span
-          ><span class="badge" :class="reachable(h) ? 'green' : 'amber'">{{ pending ? '待确认指纹' : statusLabel(h) }}</span></span
-        ><small>采集于 {{ when(h.collectedAt) }}</small>
+      <div class="host-identity-row">
+        <span class="iconbox"><I name="server" :n="20" /></span>
+        <div class="grow">
+          <div class="between">
+            <span class="flex">
+              <span class="badge" v-if="env(h)">{{ env(h) }}</span>
+              <span class="badge" :class="reachable(h) && !pending ? 'green' : 'amber'">
+                {{ pending ? '待确认指纹' : statusLabel(h) }}
+              </span>
+            </span>
+            <small>采集于 {{ when(h.collectedAt) }}</small>
+          </div>
+          <div class="sub">{{ h.address }} · {{ h.osDesc || '系统未知' }}</div>
+        </div>
       </div>
-      <div class="sub">{{ h.address }} · {{ h.osDesc || '系统未知' }}</div>
-      <div class="sp" />
       <button class="chip bad full" v-for="a in alerts.data.value" :key="a.id" @click="open(a)">
         <I name="alert-circle" /><b class="grow"
           >{{ a.ruleName || metricName(a.metric) }} · {{ a.status === 'ack' ? '已确认' : '待确认' }}</b
         ><I name="chevron-right" />
       </button>
-      <div class="card">
+      <div class="card metric-panel">
         <div class="grid">
           <button
             v-for="k in metrics"
+            :key="k"
             class="metric"
-            :class="{ picked: k === metric }"
+            :class="['meter-' + k, { picked: k === metric, high: reachable(h) && (h[k] ?? 0) >= 90 }]"
             :aria-pressed="k === metric"
             @click="metric = k"
           >
-            <small class="block">{{ metricName(k) }}</small
+            <small class="block">{{ metricName(k) }}<span v-if="reachable(h) && (h[k] ?? 0) >= 90"> · 高</span></small
             ><b>{{ reachable(h) ? percent(h[k]) : '—' }}</b>
+            <span class="bars block" v-if="reachable(h) && h[k] != null">
+              <i :style="{ width: Math.max(0, Math.min(100, h[k]!)) + '%' }" />
+            </span>
           </button>
         </div>
         <div class="tabs">
@@ -115,7 +142,7 @@ function open(a: AlertItem) {
           <b>{{ metricName(metric) }}使用率</b
           ><small>{{ selected ? '虚线为阈值 ' + percent(selected.threshold) : '单位 %' }}</small>
         </div>
-        <Trend :id="id" :metric="metric" :hours="hours" :limit="selected?.threshold" />
+        <Trend summary :id="id" :metric="metric" :hours="hours" :revision="String(revision)" :limit="selected?.threshold" />
       </div>
       <div class="head">
         <h2>主机工具</h2>
@@ -165,3 +192,19 @@ function open(a: AlertItem) {
     >
   </Frame>
 </template>
+<style scoped>
+.host-identity-row { display:flex; align-items:center; gap:11px; padding:4px 0 13px; }
+.host-identity-row .iconbox { width:42px; height:42px; border-radius:13px; }
+.host-identity-row .between { gap:5px; flex-wrap:wrap; }
+.host-identity-row .flex { gap:5px; flex-wrap:wrap; }
+.host-identity-row .badge { white-space:normal; }
+.host-identity-row small { font-variant-numeric:tabular-nums; }
+.host-identity-row .sub { margin-top:4px; }
+.metric-panel .tabs { background:var(--bg); border-radius:12px; padding:0 3px; margin:12px 0; }
+.metric-panel .tab span { width:100%; text-align:center; }
+.metric-panel .tab.on span { background:var(--paper); box-shadow:var(--shadow); }
+.metric-panel .metric.picked { box-shadow:inset 0 0 0 1px var(--accent); }
+.metric-panel .metric.high :is(b, small, .bars i) { color:var(--red); }
+.metric-panel .metric.high.picked { background:var(--rose); box-shadow:inset 0 0 0 1px var(--red); }
+.metric-panel .metric b { font-variant-numeric:tabular-nums; }
+</style>

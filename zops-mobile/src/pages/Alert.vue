@@ -1,36 +1,58 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Frame from '../components/Frame.vue'
 import Trend from '../components/Trend.vue'
 import I from '../components/I.vue'
-import { api, activeAlert, auth, sync, tell, useAction } from '../lib/state'
+import { api, activeAlert, auth, resumed, sync, tell, useAction } from '../lib/state'
 import { ask } from '../lib/ui'
-import { measure, metricName, same, when } from '../lib/rules'
+import { ApiError } from '../lib/api'
+import { routeId } from '../lib/entityId'
+import { thresholdGap, measure, metricName, same, when } from '../lib/rules'
 import { priorityText } from '../lib/alertPriority'
 import type { AlertItem, AlertDiagnosis } from '../lib/models'
 const route = useRoute(),
-  router = useRouter()
+  router = useRouter(),
+  client = api(),
+  initial = route.fullPath
 const a = ref(same(activeAlert.value?.id, route.params.id) ? activeAlert.value : undefined)
+const gapNote = computed(() => a.value && a.value.status !== 'resolved' ? thresholdGap(a.value) : '')
 const { busy, error, run } = useAction()
 const label = computed(() =>
   a.value?.status === 'ack' ? '已确认' : a.value?.status === 'resolved' ? '已恢复' : '待确认'
 )
 const check = ref(false)
-function reload() {
+let disposed = false, refreshPending = false
+const current = () => !disposed && client.active && route.fullPath === initial
+onScopeDispose(() => { disposed = true })
+watch(resumed, () => {
+  if (busy.value) refreshPending = true
+  else void reload(false)
+})
+watch(busy, active => {
+  if (!active && refreshPending && current()) {
+    refreshPending = false
+    void reload(false)
+  }
+})
+function reload(syncAll = true) {
   return run(async () => {
     const v = a.value
     if (!v) return
-    const r = (await api().get<AlertItem[]>('/alerts/host/' + v.hostId + '?limit=200')).find((x) =>
-      same(x.id, v.id)
-    )
+    check.value = true
+    const list = await client.get<AlertItem[]>('/alerts/host/' + v.hostId + '?limit=200').catch(e => {
+      if (current() && e instanceof ApiError && [403, 404].includes(e.code)) a.value = activeAlert.value = undefined
+      throw e
+    })
+    if (!current()) return
+    const r = list.find(x => same(x.id, v.id) && same(x.hostId, v.hostId))
     if (!r) {
-      a.value = undefined
+      a.value = activeAlert.value = undefined
       throw Error('该记录已不可见或超出最近 200 条，请返回列表刷新')
     }
     a.value = activeAlert.value = r
     check.value = false
-    void sync()
+    if (syncAll) void sync()
   })
 }
 function resolveAlert() {
@@ -49,13 +71,13 @@ function resolveAlert() {
       ))
     )
       return
-    const c = api()
-    const fresh = (await c.get<AlertItem[]>('/alerts/host/' + event.hostId + '?limit=200')).find((v) =>
-      same(v.id, event.id)
+    if (!current()) return
+    const fresh = (await client.get<AlertItem[]>('/alerts/host/' + event.hostId + '?limit=200')).find((v) =>
+      same(v.id, event.id) && same(v.hostId, event.hostId)
     )
+    if (!current()) return
     if (
       !fresh ||
-      !same(fresh.hostId, event.hostId) ||
       !fresh.canOperate ||
       fresh.status !== 'ack' ||
       fresh.lastAt !== event.lastAt ||
@@ -65,8 +87,9 @@ function resolveAlert() {
       throw Error('事件状态或触发记录已变化，未提交。请重新核实后再操作。')
     }
     check.value = true
-    const r = await c.post<AlertItem>('/alerts/' + event.id + '/resolve')
-    if (!same(r?.id, event.id) || r?.status !== 'resolved') throw Error('恢复回执不完整，请刷新核实')
+    const r = await client.post<AlertItem>('/alerts/' + event.id + '/resolve')
+    if (!current()) return
+    if (!same(r?.id, event.id) || !same(r?.hostId, event.hostId) || r?.status !== 'resolved') throw Error('恢复回执不完整，请刷新核实')
     a.value = activeAlert.value = r
     check.value = false
     tell('告警记录已标记恢复')
@@ -91,28 +114,42 @@ function submit(action: 'ack' | 'diagnose') {
       ))
     )
       return
+    if (!current()) return
     check.value = true
     if (action === 'ack') {
-      a.value = activeAlert.value = await api().post<AlertItem>('/alerts/' + v.id + '/ack')
+      const result = await client.post<AlertItem>('/alerts/' + v.id + '/ack')
+      if (!current()) return
+      if (!same(result?.id, v.id) || !same(result?.hostId, v.hostId) || result.status !== 'ack')
+        throw Error('确认回执不完整，请刷新核实')
+      a.value = activeAlert.value = result
       tell('告警已确认')
       void sync()
     } else {
-      v.diagnosis = await api().post<AlertDiagnosis>('/alerts/' + v.id + '/diagnose')
-      if (v.diagnosis.sessionId) router.push('/ai/' + v.diagnosis.sessionId)
-      else tell('已提交，请刷新查看进展')
+      const result = await client.post<AlertDiagnosis>('/alerts/' + v.id + '/diagnose')
+      if (!current()) return
+      if (!['RUNNING', 'COMPLETED', 'INCONCLUSIVE', 'FAILED'].includes(result?.status) ||
+          (result.sessionId != null && !routeId(result.sessionId))) throw Error('排查回执不完整，请刷新核实')
+      v.diagnosis = result
+      if (result.sessionId) router.push('/ai/' + result.sessionId)
+      else if (result.status === 'RUNNING') tell('已提交，请刷新查看进展')
+      else if (result.status === 'FAILED') tell(result.summary || '排查失败，请稍后重试')
     }
     check.value = false
   })
 }
 function report() {
-  if (a.value?.diagnosis?.sessionId) router.push('/ai/' + a.value.diagnosis.sessionId)
+  if (a.value?.diagnosis?.sessionId) {
+    const sid = routeId(a.value.diagnosis.sessionId)
+    if (sid) router.push('/ai/' + sid)
+    else tell('排查会话标识无效，请刷新核实')
+  }
   else submit('diagnose')
 }
 </script>
 <template>
   <Frame title="告警详情" :loading="busy" :error="error" :refresh="reload">
     <template v-if="a">
-      <div class="card">
+      <div class="card alert-chart" :class="{ critical: a.level === 'critical' && a.status !== 'resolved' }">
         <div class="between">
           <span class="flex"
             ><span class="badge" :class="a.level === 'critical' ? 'red' : 'amber'">{{ priorityText(a) }}</span
@@ -125,7 +162,7 @@ function report() {
           <I name="server" :n="17" />{{ a.hostName || '#' + a.hostId }}<I name="chevron-right" :n="16" />
         </button>
         <div class="between">
-          <span class="num big" :class="a.status === 'resolved' ? 'green' : 'red'">{{
+          <span class="num big" :class="a.status === 'resolved' ? 'green' : a.level === 'critical' ? 'red' : 'amber'">{{
             measure(a, a.value)
           }}</span
           ><span class="sub"
@@ -133,6 +170,7 @@ function report() {
             {{ measure(a, a.threshold) }}</span
           >
         </div>
+        <small v-if="gapNote" class="gap-note">{{ gapNote }}</small>
         <Trend
           v-if="['cpu', 'mem', 'disk'].includes(a.metric)"
           :id="a.hostId"
@@ -143,7 +181,7 @@ function report() {
         />
       </div>
       <div class="head"><h2>事件进展</h2></div>
-      <div class="card group">
+      <div class="card group incident-log">
         <div
           class="detail"
           v-for="pair in [
@@ -171,13 +209,13 @@ function report() {
             )
           "
         >
+          <I :name="a.metric === 'disk' ? 'hard-drive' : 'activity'" :n="17" />
           {{ a.metric === 'disk' ? '磁盘分区' : '关联进程' }}
         </button>
-        <button class="btn" @click="router.push('/ops/' + a.hostId + '/logs')">系统日志</button>
+        <button class="btn" @click="router.push('/ops/' + a.hostId + '/logs')"><I name="file-text" :n="17" />系统日志</button>
       </div>
       <div v-if="a.diagnosis" class="card">
-        <b
-          >AI 排查 ·
+        <b class="form-title"><I name="sparkles" :n="17" />AI 排查 ·
           {{
             { RUNNING: '进行中', COMPLETED: '已完成', INCONCLUSIVE: '暂无定论', FAILED: '失败' }[
               a.diagnosis.status

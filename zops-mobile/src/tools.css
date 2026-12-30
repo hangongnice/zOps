@@ -36,15 +36,31 @@
 }
 .ops-title {
   display: flex;
-  gap: 7px;
+  gap: 9px;
   align-items: center;
-  color: var(--accent);
-  font-size: 13px;
-  background: var(--soft);
-  border-radius: 10px;
-  padding: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 9px 12px;
   margin: 2px 0 12px;
 }
+.ops-title > svg {
+  color:var(--accent);
+  background:var(--soft);
+  width:32px;
+  height:32px;
+  padding:7px;
+  border-radius:9px;
+}
+.ops-title small { font-size:12px; font-variant-numeric:tabular-nums; }
+.ops-title + .search input { margin-block: 0; }
+.ops-list .card > .between:first-child { flex-wrap:wrap; gap:5px 8px; }
+.ops-list .card > .between:first-child strong { font-size:16px; }
+.ops-list .card[open] > summary { border-bottom:1px solid var(--line); margin-bottom:8px; padding-bottom:7px; }
+.ops-list .head { min-height:40px; margin-top:7px; }
+.ops-list > .card .detail > :last-child { font-weight:550; }
 .trace {
   margin-top: 10px;
   white-space: pre-wrap;
@@ -53,6 +69,8 @@
   border-radius: 12px;
   max-height: 46vh;
   overflow: auto;
+  user-select: text;
+  scrollbar-width: thin;
   background: var(--code);
   color: #e6eefc;
   font:
@@ -133,4 +151,123 @@
   .tool-grid button {
     font-size: 12px;
   }
+}
+
+.card.account-card {
+  padding: 12px 14px;
+}
+.account-name { display:flex; align-items:center; flex-wrap:wrap; gap:4px 9px; }
+.account-name h2 { text-wrap:balance; }
+.account-card .team-switch + small { padding-left:23px; }
+.tool-grid.system-tools { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.tool-grid.catalog:not(.recent-tools) button { min-height:72px; gap:4px; }
+.catalog button span { max-width:100%; overflow-wrap:anywhere; }
+@media (max-width:355px) { .catalog button span { font-size:12px; } }
+.account-card .between { justify-content: start; gap: 11px; }
+.account-card .account-avatar,
+.account-card .iconbox {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+}
+.account-card .account-avatar {
+  flex: none;
+  object-fit: cover;
+}
+.account-card .iconbox {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.account-card .grow { overflow-wrap: anywhere; }
+.account-card .grow small { margin-top: 2px; }
+.account-card .team-switch {
+  margin-top: 10px;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  position: relative;
+}
+.team-switch svg { color: var(--muted); }
+.team-switch select {
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  margin: 0;
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  padding: 0 19px 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+}
+.team-switch svg:last-child {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+  color: var(--accent);
+}
+.account-card + .tool-search { margin-top: 10px; }
+.tool-search .search { min-height: 47px; padding-right: 6px; }
+.tool-search .search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--soft);
+}
+.tool-search input { margin: 0; font-size: 14px; }
+.tool-search input:focus-visible { outline: 0; }
+.tool-search input::-webkit-search-cancel-button { display: none; }
+.tool-section .head { min-height: 44px; margin-top: 4px; }
+.tool-search + .tool-section .head { margin-top: 0; }
+.tool-grid.catalog {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  gap: 0;
+  padding-block: 5px;
+}
+.catalog button {
+  min-height: 76px;
+  gap: 6px;
+  border: 0;
+  border-radius: 12px;
+}
+.catalog button svg {
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border-radius: 11px;
+  background: var(--soft);
+}
+.catalog button .glyph-1 {
+  background: var(--mint);
+  color: var(--green);
+}
+.catalog button .glyph-2 {
+  color: var(--disk-tone);
+  background: color-mix(in srgb, var(--disk-tone) 10%, var(--paper));
+}
+.tool-grid.recent-tools { display: flex; padding: 3px; }
+.recent-tools button { flex: 1; min-height: 66px; font-size: 13px; }
+.recent-tools button:only-child,
+.recent-tools button:first-child:nth-last-child(2),
+.recent-tools button:first-child:nth-last-child(2) + button {
+  flex-direction: row;
+  min-height: 50px;
+  gap: 8px;
+}
+.recent-tools button:only-child { justify-content: start; padding-inline: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .catalog button svg { transition: transform .14s ease-out; }
+  .catalog button:active svg { transform: scale(.99); }
+}
+@media (max-width: 350px) {
+  .account-card .team-switch { font-size: 12px; gap: 4px; }
+  .tool-search input { font-size: 13px; }
+  .catalog button { font-size: 12px; }
 }

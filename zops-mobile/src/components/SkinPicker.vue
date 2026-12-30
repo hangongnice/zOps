@@ -1,26 +1,34 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { nights, skin } from '../lib/state'
 import I from './I.vue'
+import { touch } from '../lib/touch'
 import Row from './Row.vue'
 
 defineProps<{ row?: boolean }>()
 const sheet = ref<HTMLDialogElement>()
+const opened = ref(false)
+async function show() {
+  opened.value = true
+  await nextTick()
+  sheet.value?.showModal()
+}
 const names = { prism: '棱镜', tide: '潮汐' }
 function choose(id: keyof typeof names) {
+  if (skin.value !== id) touch('select')
   skin.value = id
   sheet.value?.close()
 }
 </script>
 
 <template>
-  <Row v-if="row" icon="swatch-book" title="界面皮肤" :sub="names[skin]" @click="sheet?.showModal()" />
+  <Row v-if="row" icon="swatch-book" title="界面皮肤" :sub="names[skin]" @click="show" />
   <button
     v-else
     class="skin-button"
     :aria-label="'界面皮肤，当前' + names[skin]"
     aria-haspopup="dialog"
-    @click="sheet?.showModal()"
+    @click="show"
   >
     <span class="badge"
       ><I name="swatch-book" :n="16" /><span>{{ names[skin] }}</span
@@ -28,7 +36,9 @@ function choose(id: keyof typeof names) {
     /></span>
   </button>
   <dialog
+    v-if="opened"
     ref="sheet"
+    @close="opened = false"
     class="skin-sheet"
     aria-label="界面皮肤"
     @cancel.prevent="sheet?.close()"

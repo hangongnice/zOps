@@ -33,10 +33,17 @@ interface Request {
   token: string
   timeout: number
 }
+export interface DutyState {
+  enabled: boolean
+  notificationsAllowed: boolean
+  lastSuccessAt: number
+  recoveredAt: number
+  failures: number
+}
 export const Duty = registerPlugin<{
   permission(): Promise<void>
-  enable(o: { base: string; token: string; last: string }): Promise<void>
-  state(): Promise<{ enabled: boolean }>
+  enable(o: { base: string; token: string; last: string; paged: boolean }): Promise<void>
+  state(): Promise<DutyState>
   stop(): Promise<void>
   poke(): Promise<void>
 }>('Duty')
@@ -120,15 +127,35 @@ export class Client {
       throw new ApiError('请先在网页版完成团队加入申请，再登录手机端', 403)
     return me
   }
-  async verifyMode(mode: string) {
+  async verifiedIdentity(mode: string, expected?: Identity) {
+    const [user, space] = await Promise.allSettled([this.identity(expected), this.verifyMode(mode)])
+    // 断网与身份失效同时发生时，优先处理明确拒绝，不能保留无效会话。
+    for (const result of [user, space]) {
+      if (result.status === 'rejected' && result.reason instanceof ApiError &&
+          (result.reason.code === 401 || result.reason.code === 403)) throw result.reason
+    }
+    if (user.status === 'rejected') throw user.reason
+    if (space.status === 'rejected') throw space.reason
+    return user.value
+  }
+  private async verifyMode(mode: string) {
     const platform = await this.get<{ mode: string }>('/system/mode', 9000)
     if (!platform?.mode) throw Error('服务未返回有效的版本信息')
     if (platform.mode !== mode) throw new ApiError('服务版本与所选空间不符，请检查版本和团队路径', 403)
   }
   async enableDuty() {
-    const latest = await this.get<{ id: string | number }[]>('/notifications/my?read=false&limit=1')
+    // 分页接口按 ID 倒序，避免同秒通知只按时间排序时漏提醒。
+    let latest: { id: string | number }[], paged = true
+    try {
+      latest = (await this.get<{ items: typeof latest }>('/notifications/page?unreadOnly=true')).items
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 404)) throw e
+      paged = false
+      latest = await this.get<typeof latest>('/notifications/my?read=false&limit=1')
+    }
     if (!this.active || !this.token) throw Error('登录已失效')
-    await Duty.enable({ base: this.base, token: this.token, last: String(latest[0]?.id || 0) })
+    if (!Array.isArray(latest) || (latest.length && !routeId(latest[0]?.id))) throw Error('未能核对消息起点，请重试')
+    await Duty.enable({ base: this.base, token: this.token, last: String(latest[0]?.id ?? 0), paged })
     if (!this.active) await Duty.stop()
   }
   end() {

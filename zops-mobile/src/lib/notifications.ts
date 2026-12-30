@@ -1,24 +1,31 @@
-import { ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { Duty } from './api'
-import { auth, unread } from './state'
+import { Duty, type DutyState } from './api'
+import { auth, refreshUnread } from './state'
 
 export const inboxSignal = ref(0)
 export const online = ref(false)
-export const onDuty = ref(false)
+export const dutyState = shallowRef<DutyState>()
+export const onDuty = computed(() => dutyState.value?.enabled === true)
+let dutyRead = 0
 export const android = Capacitor.getPlatform() === 'android'
 export async function readDuty() {
   if (!android || !auth.value) return
-  const active = auth.value
-  const state = await Duty.state()
-  if (active === auth.value) onDuty.value = state.enabled
+  const active = auth.value, id = ++dutyRead
+  try {
+    const state = await Duty.state()
+    if (active === auth.value && id === dutyRead) dutyState.value = state
+  } catch (e) {
+    if (active === auth.value && id === dutyRead) dutyState.value = undefined
+    throw e
+  }
 }
 export function observeInbox() {
   watch(
     auth,
     (account, previous, cleanup) => {
       if (previous && android) void Duty.stop().catch(() => {})
-      onDuty.value = false
+      dutyState.value = undefined
       online.value = false
       if (!account) return
       const c = account.client
@@ -31,17 +38,28 @@ export function observeInbox() {
         clearTimeout(timer)
         timer = window.setTimeout(connect, Math.min(60000, 5000 * 2 ** Math.min(retry++, 4)))
       }
-      async function update() {
+      let queued = false, reading = false, pending = 0
+      function update() {
         if (disposed) return
+        queued = true
+        if (!reading && !pending) pending = window.setTimeout(flush, 50)
+      }
+      async function flush() {
+        pending = 0
+        if (disposed) return
+        reading = true
+        queued = false
         if (android && onDuty.value) void Duty.poke().catch(() => {})
         try {
-          const next = await c.get<{ count: number }>('/notifications/unread-count')
-          if (!disposed) {
-            unread.value = next.count
-            inboxSignal.value++
-          }
+          await refreshUnread()
         } catch {
-          /* The regular refresh displays service errors. */
+          // 消息页仍应刷新，下一次同步负责显示计数错误。
+        } finally {
+          reading = false
+          if (!disposed) {
+            inboxSignal.value++
+            if (queued) update()
+          }
         }
       }
       async function connect() {
@@ -79,6 +97,7 @@ export function observeInbox() {
       }
       cleanup(() => {
         disposed = true
+        clearTimeout(pending)
         clearTimeout(timer)
         ws?.close()
       })

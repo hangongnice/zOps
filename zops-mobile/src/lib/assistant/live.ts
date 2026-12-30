@@ -42,9 +42,17 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
   let closed = false,
     retry = 0,
     timer = 0,
-    cursor = 0
+    cursor = -1n
+  let buffered = '', flushTimer = 0
+  function flush() {
+    clearTimeout(flushTimer)
+    flushTimer = 0
+    if (buffered) text.value = (text.value + buffered).slice(-30000)
+    buffered = ''
+  }
   let cleanup = () => {}
   function close() {
+    flush()
     clearTimeout(timer)
     cleanup()
     cleanup = () => {}
@@ -61,7 +69,7 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       stale = true
       socket?.close()
       if (handle) {
-        void handle.remove()
+        void handle.remove().catch(() => {})
         void bridge.stop({ key }).catch(() => {})
       }
     }
@@ -75,26 +83,35 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       if (stale || !client.active || p.key !== key) return
       if (p.type === 'Disconnected') return reconnect()
       if (p.type === 'ReplayGap') {
+        // 服务端接下来重放整个保留窗口，文本与游标必须一起重建。
+        cursor = -1n
+        buffered = ''
+        flush()
         text.value = ''
         update()
         return
       }
       if (p.type === 'ReplayEnd') {
+        flush()
         fallback.value = false
         retry = 0
         return
       }
-      const num = Number(p.id)
-      if (num > 0 && num <= cursor) return
-      if (num > 0) cursor = num
       let value
       try {
         value = JSON.parse(p.data)
       } catch {
         return
       }
-      if (p.type === 'AssistantText' && typeof value?.text === 'string')
-        text.value = (text.value + value.text).slice(-30000)
+      if (/^\d+$/.test(p.id)) {
+        const id = BigInt(p.id)
+        if (id <= cursor) return
+        cursor = id
+      }
+      if (p.type === 'AssistantText' && typeof value?.text === 'string') {
+        buffered = (buffered + value.text).slice(-30000)
+        if (!flushTimer) flushTimer = window.setTimeout(flush, text.value.length > 8000 ? 96 : 48)
+      }
       if (p.type === 'Usage') usage.value = value.usage
       if (p.type === 'ExpertStarted') step.value = (value.role || '专家') + ' · 正在分析'
       if (p.type === 'ToolCall') step.value = value.purpose || value.toolName || '正在采集证据'
@@ -103,6 +120,8 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       if (['Failed', 'Cancelled', 'Final'].includes(p.type)) {
         if (value.usage) usage.value = value.usage
         close()
+        if (p.type === 'Final' && typeof value.text === 'string' && value.text.trim())
+          text.value = value.text.slice(-30000)
         step.value = '正在核对最新记录'
         update()
       }
@@ -116,7 +135,7 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       if (Capacitor.isNativePlatform()) {
         handle = await bridge.addListener('stream', receive)
         if (stale) {
-          void handle.remove()
+          void handle.remove().catch(() => {})
           return
         }
         await bridge.listen({ key, url })
@@ -139,7 +158,8 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       close()
       text.value = step.value = ''
       fallback.value = false
-      retry = cursor = 0
+      retry = 0
+      cursor = -1n
       if (on) {
         usage.value = undefined
         void connect()
@@ -154,10 +174,15 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       void connect()
     }
   }
+  function online() {
+    if (fallback.value && running.value && !document.hidden) visibility()
+  }
+  window.addEventListener('online', online)
   document.addEventListener('visibilitychange', visibility)
   onScopeDispose(() => {
     closed = true
     close()
+    window.removeEventListener('online', online)
     document.removeEventListener('visibilitychange', visibility)
   })
   return { text, step, usage, fallback }

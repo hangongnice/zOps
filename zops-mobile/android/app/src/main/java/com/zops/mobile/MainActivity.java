@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(Duty.class);
         registerPlugin(AssistantBridge.class);
         registerPlugin(AppUpdates.class);
+        registerPlugin(TouchFeedback.class);
         super.onCreate(state);
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             getBridge().getWebView().getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);

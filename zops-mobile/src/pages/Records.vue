@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useRouter, useRoute } from 'vue-router'
-import { ref } from 'vue'
 import Frame from '../components/Frame.vue'
+import { useListState } from '../lib/listState'
 import Row from '../components/Row.vue'
+import I from '../components/I.vue'
 import { api, hostName, hosts, useLoad, tell } from '../lib/state'
 import { executionResult } from '../lib/auditResult'
 import { actions, controls, type Control } from '../lib/changes'
@@ -28,9 +29,7 @@ const title = inspect
     : audit
       ? '审计详情'
       : '操作审计'
-const page = ref(0),
-  keyword = ref(''),
-  term = ref('')
+const { page, keyword, term } = useListState({ page: 0, keyword: '', term: '' })
 const { data, error, loading, refresh } = useLoad(async () => {
   const c = api()
   if (inspect) return { runs: await c.get<InspectionRun[]>('/inspections/latest') }
@@ -111,7 +110,7 @@ const status = { RUNNING: '运行中', NORMAL: '正常', ABNORMAL: '异常', FAI
     >
     <div v-if="host" class="chip">{{ hostName(host) }} · #{{ host }}</div>
     <form v-if="!inspect && !containers && !audit" class="search" @submit.prevent="search">
-      <input v-model="keyword" type="search" placeholder="搜索审计关键字" aria-label="审计关键字" /><button
+      <I name="search" :n="17" /><input v-model="keyword" type="search" placeholder="搜索审计关键字" aria-label="审计关键字" /><button
         class="link"
       >
         查询
@@ -119,7 +118,8 @@ const status = { RUNNING: '运行中', NORMAL: '正常', ABNORMAL: '异常', FAI
     </form>
     <div class="sp" />
     <template v-if="data?.audit">
-      <div class="card group">
+      <p v-if="!data.audit.items.length" class="empty">暂无匹配的审计记录</p>
+      <div v-else class="card group">
         <Row
           v-for="a in data.audit.items"
           :key="a.id"
@@ -136,18 +136,27 @@ const status = { RUNNING: '运行中', NORMAL: '正常', ABNORMAL: '异常', FAI
         </button>
       </div>
     </template>
-    <div class="card" v-if="data?.record">
-      <h2>{{ executionResult(data.record) }}</h2>
-      <p>{{ data.record.operator }} · {{ when(data.record.createdAt) }}</p>
-      <p class="sub">
-        {{ data.record.sourceLabel || data.record.source }} ·
-        {{ data.record.hostId ? hostName(data.record.hostId) : '平台操作' }}
-      </p>
+    <div class="card audit-record" v-if="data?.record">
+      <div class="between">
+        <h2 class="form-title"><I name="scroll-text" />{{ executionResult(data.record) }}</h2>
+        <small>#{{ data.record.id }}</small>
+      </div>
+      <div class="detail"><span>操作人</span><b>{{ data.record.operator || '—' }}</b></div>
+      <div class="detail"><span>目标</span><span>{{ data.record.hostId ? hostName(data.record.hostId) : '平台操作' }}</span></div>
+      <div class="detail"><span>来源</span><span>{{ data.record.sourceLabel || data.record.source || '—' }}</span></div>
+      <div class="detail"><span>时间</span><span>{{ when(data.record.createdAt) }}</span></div>
+      <div class="detail" v-if="Number.isFinite(data.record.durationMs) && data.record.durationMs >= 0">
+        <span>耗时</span><span>{{ data.record.durationMs }} ms</span>
+      </div>
       <pre class="log">{{ data.record.command }}</pre>
       <p v-if="data.record.rejectReason">{{ data.record.rejectReason }}</p>
       <details>
         <summary>执行输出</summary>
-        <pre class="log">{{ data.record.stdout || '无标准输出' }}{{ data.record.stderr }}</pre>
+        <pre class="log">{{ data.record.stdout || '无标准输出' }}</pre>
+        <template v-if="data.record.stderr">
+          <p class="sub">标准错误</p>
+          <pre class="log">{{ data.record.stderr }}</pre>
+        </template>
       </details>
     </div>
     <div class="stack" v-if="data?.runs">
@@ -180,6 +189,7 @@ const status = { RUNNING: '运行中', NORMAL: '正常', ABNORMAL: '异常', FAI
         <div class="actions" v-if="hosts.find((h) => same(h.id, host))?.canWriteManaged">
           <button
             class="link"
+            :class="{ stop: act === 'stop', pause: act === 'pause' }"
             v-for="act in controls(v.state)"
             :key="act"
             :disabled="busy || uncertain"

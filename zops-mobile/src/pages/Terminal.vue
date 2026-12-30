@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, ref, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Capacitor } from '@capacitor/core'
+import { Keyboard } from '@capacitor/keyboard'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import Frame from '../components/Frame.vue'
 import I from '../components/I.vue'
-import { api, hostName, hosts, tell } from '../lib/state'
+import { api, hostName, hostIndex, tell } from '../lib/state'
 import { message } from '../lib/api'
 import { ask, decide, question } from '../lib/ui'
-import { same } from '../lib/rules'
 import { sessions, park } from '../lib/terminals'
 import SessionBar from '../components/SessionBar.vue'
 const router = useRouter(),
@@ -31,9 +32,31 @@ watch(
   { flush: 'sync' }
 )
 const connected = computed(() => status.value === 'ready')
-const env = hosts.value.find((h) => same(h.id, id))?.env
-const keys = ['Esc', 'Tab', 'Ctrl', '←', '↑', '↓', '→']
-const codes = ['\x1b', '\t', '', '\x1b[D', '\x1b[A', '\x1b[B', '\x1b[C']
+const env = computed(() => hostIndex.value.get(id)?.env)
+const verifyTarget = ref(false)
+function targetChanged() {
+  verifyTarget.value = true
+  close('终端主机名称与所选目标不一致，请返回刷新后再连接')
+}
+const extended = ref(false)
+const guardedKeys = [
+  ['退格', '\x7f'], ['清行', '\x15'], ['/', '/'], ['-', '-'], ['|', '|'], ['中断', '\x03']
+]
+const baseKeys = [
+  ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', ''], ['←', '\x1b[D'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['→', '\x1b[C']
+]
+const extraKeys = [
+  ['Home', '\x1b[H'], ['End', '\x1b[F'], ['PgUp', '\x1b[5~'], ['PgDn', '\x1b[6~'], ['/', '/'], ['-', '-'], ['|', '|']
+]
+function focusTerminal() {
+  if (!front() || !connected.value || paused || question.value) return
+  term?.focus()
+  if (Capacitor.isNativePlatform()) void Keyboard.show().catch(() => {})
+}
+function switchKeys() {
+  ctrl.value = false
+  extended.value = !extended.value
+}
 const labels: Record<string, string> = {
   off: '录像关闭',
   active: '录像中',
@@ -55,7 +78,7 @@ function close(reason = '会话已断开') {
   generation++
   clearTimeout(timeout)
   if (paused && question.value) decide(false)
-  paused = ctrl.value = false
+  paused = ctrl.value = extended.value = false
   send({ type: 'close' })
   socket?.close()
   socket = undefined
@@ -66,14 +89,20 @@ function close(reason = '会话已断开') {
   if (term) term.options.disableStdin = true
 }
 function fitScreen() {
-  cancelAnimationFrame(raf)
+  if (!front() || raf) return
   raf = requestAnimationFrame(() => {
+    raf = 0
     if (front() && screen.value?.clientHeight) fit?.fit()
   })
 }
 async function input(data: string) {
-  if (connected.value && title.value !== hostName(id)) return close('主机信息已变化，请重新核对目标')
+  if (connected.value && title.value !== hostName(id)) return targetChanged()
   if (!front() || paused || !connected.value || question.value) return
+  // 受控行编辑不支持 ANSI 序列，裸 Esc 还会使服务器丢掉下一字符。
+  if (mode.value === 'guarded' && /[\x1b\t]/.test(data)) {
+    tell('受控命令不支持转义键或制表符，未发送输入')
+    return
+  }
   if (ctrl.value) {
     ctrl.value = false
     if (!/^[a-zA-Z@[\]\\^_]$/.test(data)) {
@@ -86,19 +115,21 @@ async function input(data: string) {
     const g = generation
     if (
       !(await ask('发送多行输入？', '可能直接执行多条命令，请核对内容。\n' + data, '确认发送', true)) ||
-      g !== generation ||
+      g !== generation || !front() || title.value !== hostName(id) ||
       paused
     )
       return
   }
   send({ type: 'input', data })
 }
-function key(i: number) {
+function key(label: string, code: string) {
+  if (!front() || !connected.value || paused || question.value) return
   term?.focus()
-  if (i === 2) ctrl.value = !ctrl.value
-  else void input(codes[i])
+  if (label === 'Ctrl') ctrl.value = !ctrl.value
+  else void input(code)
 }
 async function connect() {
+  if (verifyTarget.value || title.value !== hostName(id)) return targetChanged()
   const rev = ++generation
   status.value = 'connecting'
   error.value = ''
@@ -162,7 +193,7 @@ async function connect() {
         clearTimeout(timeout)
         if (!['interactive', 'guarded'].includes(m.mode)) return close('无法确认终端授权模式')
         if (!m.hostName || m.hostName !== title.value || m.hostName !== hostName(id))
-          return close('终端主机名称与所选目标不一致，请返回刷新后再连接')
+          return targetChanged()
         mode.value = m.mode
         record.value = m.recording || 'off'
         status.value = 'ready'
@@ -207,7 +238,16 @@ async function connect() {
     if (rev === generation) close(message(e))
   }
 }
+function visibilityChanged() {
+  if (document.hidden) {
+    ctrl.value = false
+    term?.blur()
+    if (paused && question.value && route.name === 'terminal' && String(route.params.id) === id)
+      decide(false)
+  } else fitScreen()
+}
 onMounted(() => {
+  document.addEventListener('visibilitychange', visibilityChanged)
   observer = new ResizeObserver(fitScreen)
   observer.observe(screen.value!)
   window.visualViewport?.addEventListener('resize', fitScreen)
@@ -223,6 +263,7 @@ onDeactivated(() => {
 })
 onBeforeUnmount(() => {
   close()
+  document.removeEventListener('visibilitychange', visibilityChanged)
   observer?.disconnect()
   window.visualViewport?.removeEventListener('resize', fitScreen)
   cancelAnimationFrame(raf)
@@ -232,6 +273,10 @@ onBeforeUnmount(() => {
 <template>
   <Frame :title="title">
     <template #right>
+      <button v-if="connected" class="back" aria-label="唤起终端键盘" @click="focusTerminal"><I name="keyboard" /></button>
+      <button v-if="connected && mode === 'interactive'" class="back" aria-label="切换扩展按键" :aria-pressed="extended" @pointerdown.prevent @click="switchKeys">
+        <I :name="extended ? 'square-terminal' : 'ellipsis'" />
+      </button>
       <button class="link" v-if="connected" @click="park(router)">收起</button>
       <button
         v-if="connected"
@@ -242,9 +287,8 @@ onBeforeUnmount(() => {
         <I name="wifi-off" /></button
     ></template>
     <SessionBar :current="id" />
-    <div class="between">
-      <small
-        >{{ env || '主机' }} ·
+    <div class="between terminal-state" role="status">
+      <small><i class="dot" :class="{ green: connected }" /> {{ env || '主机' }} ·
         {{
           connected
             ? mode === 'interactive'
@@ -254,20 +298,26 @@ onBeforeUnmount(() => {
               ? '连接中…'
               : '已断开'
         }}</small
-      ><small v-if="connected">{{ labels[record] ?? record }}</small>
+      ><small v-if="connected" :class="{ amber: record === 'failed' || record === 'truncated' }">
+        <i v-if="['active', 'recording', 'on'].includes(record)" class="dot red" />
+        {{ labels[record] ?? record }}
+      </small>
     </div>
-    <div v-if="error" class="chip warn">{{ error }} · 重连将建立新会话。</div>
+    <div v-if="error" class="chip warn" role="status">{{ error }}{{ verifyTarget ? '' : ' · 重连将建立新会话。' }}</div>
     <div class="screen" ref="screen" />
     <template #bottom>
-      <button v-if="status === 'closed'" class="btn primary" @click="connect">重新连接</button>
+      <button v-if="verifyTarget" class="btn primary" @click="router.replace('/host/' + id)">返回核对主机</button>
+      <button v-else-if="status === 'closed'" class="btn primary" @click="connect">重新连接</button>
       <template v-else
         ><button
-          v-for="(label, i) in keys"
+          v-for="[label, code] in mode === 'guarded' ? guardedKeys : extended ? extraKeys : baseKeys"
+          :key="label"
           class="key"
-          :class="{ active: ctrl && i === 2 }"
+          :aria-pressed="label === 'Ctrl' ? ctrl : undefined"
+          :class="{ active: ctrl && label === 'Ctrl', interrupt: label === '中断' }"
           :disabled="!connected"
           @pointerdown.prevent
-          @click="key(i)"
+          @click="key(label, code)"
         >
           {{ label }}
         </button></template

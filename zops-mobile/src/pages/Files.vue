@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import Frame from '../components/Frame.vue'
+import { useListState } from '../lib/listState'
 import I from '../components/I.vue'
 import Row from '../components/Row.vue'
-import { api, hostName, useLoad, tell } from '../lib/state'
-import { useWrite, withLock } from '../lib/write'
+import { api, auth, hostName, useLoad, tell } from '../lib/state'
+import { beforePageChange, useWrite, withLock } from '../lib/write'
 import { contentFingerprint } from '../lib/contentFingerprint'
 import { newRequestId } from '../lib/requestId'
 import { childPath } from '../lib/ops'
@@ -45,6 +46,13 @@ const { data, error, refresh, loading } = useLoad(async () => {
     }
   return { entries: await api().get<RemoteEntry[]>(endpoint, 120000) }
 })
+const { query, limit } = useListState({ query: '', limit: 50 })
+const matches = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  const entries = data.value?.entries ?? []
+  return q ? entries.filter(f => f.name.toLowerCase().includes(q)) : entries
+})
+watch(query, () => { limit.value = 50 })
 function open(f: RemoteEntry) {
   if (!f.name || ['.', '..'].includes(f.name) || /[\/\0]/.test(f.name)) return
   router.push({
@@ -67,6 +75,16 @@ function size(n: number) {
 }
 const input = ref<HTMLInputElement>()
 const { busy, run, error: issue, uncertain, commit } = useWrite()
+const dirty = computed(() => !uncertain.value && changeName.value !== opened.value)
+function allowDiscard() {
+  return !dirty.value || ask('放弃修改？', mkdir.value ? '输入的目录名称将丢失。' : '输入的新名称将丢失。', '放弃', true)
+}
+beforePageChange(() => !auth.value || busy.value || allowDiscard())
+async function reload() {
+  if (busy.value || !(await allowDiscard())) return
+  if (!uncertain.value) issue.value = ''
+  await refresh()
+}
 const progress = ref(''),
   cancelled = ref(false),
   canCancel = ref(false),
@@ -85,7 +103,7 @@ function check() {
 async function upload() {
   const file = input.value?.files?.[0]
   if (input.value) input.value.value = ''
-  if (!file || view || restricted) return
+  if (!file || view || restricted || trash || dirty.value || uncertain.value || !data.value?.entries) return
   await run(async () => {
     stage.value = ''
     if (!file.size || file.size > 10 * 1024 ** 3) throw Error('请选择非空且不超过 10 GB 的文件')
@@ -151,10 +169,10 @@ async function upload() {
         progress.value = '正在写入目标主机…'
         started = true
         stage.value = temp
-        const receipt = await commit(() =>
-          c.post<{ path: string }>('/upload/' + uploadId + '/complete', {}, 120000)
-        )
-        if (receipt?.path !== temp) throw Error('文件回执不匹配，请核对临时文件')
+        await commit(async () => {
+          const receipt = await c.post<{ path: string }>('/upload/' + uploadId + '/complete', {}, 120000)
+          if (receipt?.path !== temp) throw Error('文件回执不匹配')
+        })
         const params = new URLSearchParams({
           hostId: id,
           from: temp,
@@ -162,8 +180,10 @@ async function upload() {
           copy: 'false',
           overwrite: 'false'
         })
-        const moved = await commit(() => c.post<{ path: string }>('/ops/files/move?' + params, {}, 120000))
-        if (moved?.path !== dest) throw Error('未能核实最终路径，请刷新目录')
+        await commit(async () => {
+          const moved = await c.post<{ path: string }>('/ops/files/move?' + params, {}, 120000)
+          if (moved?.path !== dest) throw Error('未能核实最终路径')
+        })
         stage.value = ''
       })
       tell('上传完成 · ' + file.name)
@@ -214,7 +234,9 @@ function download() {
     }
   })
 }
-function toggle(entry?: RemoteEntry) {
+async function toggle(entry?: RemoteEntry) {
+  if (busy.value || uncertain.value || !(await allowDiscard())) return
+  issue.value = ''
   mkdir.value = entry ? false : !mkdir.value
   opened.value = entry && entry.name !== opened.value ? entry.name : ''
   changeName.value = opened.value
@@ -313,22 +335,24 @@ function restore(v: TrashEntry) {
     :title="trash ? '回收站' : view ? '文本预览' : '文件浏览'"
     :loading="loading || busy"
     :error="issue || error"
-    :refresh="() => refresh()"
+    :refresh="reload"
   >
     <template #right>
       <input ref="input" type="file" hidden @change="upload" />
       <button
         v-if="!view && !restricted && !trash"
         class="link"
-        :disabled="!data?.entries || busy || uncertain"
+        :disabled="!data?.entries || busy || uncertain || dirty"
         @click="input?.click()"
       >
         上传文件
       </button>
       <button v-if="view && !restricted" class="link" :disabled="busy" @click="download">下载</button>
     </template>
-    <div class="chip">
-      {{ hostName(id) }} · {{ restricted ? '受保护目录' : view ? '仅预览' : '文件管理' }}
+    <div class="file-context">
+      <span class="iconbox"><I name="server" :n="18" /></span>
+      <strong class="grow">{{ hostName(id) }}</strong>
+      <span class="badge" :class="{amber: restricted}">{{ restricted ? '受保护目录' : view ? '仅预览' : trash ? '回收站' : '文件管理' }}</span>
     </div>
     <div v-if="progress" class="chip" role="status">
       <span class="grow">{{ progress }}</span
@@ -350,27 +374,36 @@ function restore(v: TrashEntry) {
       </article>
       <p class="empty" v-if="!loading && !error && !data?.trash?.length">回收站为空</p>
     </section>
-    <div v-else class="head">
-      <b class="mono">{{ path }}</b
-      ><button v-if="path !== '/'" class="link" @click="router.back()">上一级</button>
+    <div v-else class="head file-path">
+      <I :name="view ? 'file-text' : 'folder-open'" :n="17" />
+      <b class="mono">{{ path === '/' ? '根目录 /' : path }}</b
+      ><button v-if="path !== '/'" class="link" :disabled="busy" @click="router.back()">上一级</button>
     </div>
-    <div class="actions" v-if="data?.entries">
+    <div v-if="data?.entries?.length" class="search file-search">
+      <I name="search" :n="17" />
+      <input v-model="query" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录"
+        :disabled="busy || !!opened || mkdir" autocapitalize="off" />
+      <small>{{ matches.length }} 项</small>
+    </div>
+    <div class="actions file-actions" v-if="data?.entries">
       <button class="link" v-if="!restricted" :disabled="busy || uncertain" @click="toggle()">
-        {{ mkdir ? '取消新建' : '新建目录' }}
+        <I :name="mkdir ? 'x' : 'plus'" :n="16" />{{ mkdir ? '取消新建' : '新建目录' }}
       </button>
       <button class="link" :disabled="busy" @click="router.push({ path: route.path, query: { trash: '1' } })">
-        回收站
+        <I name="trash-2" :n="16" />回收站
       </button>
     </div>
-    <section class="card" v-if="mkdir">
-      <label>目录名称<input v-model="changeName" autocapitalize="off" :disabled="busy || uncertain" /></label
-      ><button class="link" @click="change('mkdir')" :disabled="!changeName || busy || uncertain">
-        确认新建
-      </button>
-    </section>
+    <form v-if="mkdir" class="card stack" @submit.prevent="change('mkdir')">
+      <label>目录名称<input v-model="changeName" autocapitalize="off" :spellcheck="false" enterkeyhint="done" :disabled="busy || uncertain" /></label>
+      <button class="btn primary" :disabled="!changeName || busy || uncertain">确认新建</button>
+    </form>
     <div v-if="data?.entries" class="card group">
       <p v-if="!data.entries.length" class="empty">空目录</p>
-      <section v-for="f in data.entries" :key="f.name" class="file-entry">
+      <div v-else-if="!matches.length" class="empty">
+        没有匹配的文件或目录
+        <button class="link full" @click="query = ''">清空搜索</button>
+      </div>
+      <section v-for="f in matches.slice(0, limit)" :key="f.name" class="file-entry">
         <div class="flex">
           <Row
             class="grow"
@@ -387,30 +420,34 @@ function restore(v: TrashEntry) {
             v-if="!restricted && !f.restricted"
             :aria-label="'管理 ' + f.name"
             :disabled="busy || uncertain"
+            :aria-expanded="opened === f.name"
             @click="toggle(f)"
           >
             <I name="circle-ellipsis" />
           </button>
         </div>
-        <div v-if="opened === f.name" class="stack">
+        <form v-if="opened === f.name" class="stack rename-form" @submit.prevent="change('rename', f)">
           <label
-            >新名称<input v-model="changeName" autocapitalize="off" :disabled="busy || uncertain"
+            >新名称<input v-model="changeName" autocapitalize="off" :spellcheck="false" enterkeyhint="done" :disabled="busy || uncertain"
           /></label>
           <div class="actions">
-            <button class="btn red" :disabled="busy || uncertain" @click="change('trash', f)">
+            <button v-if="dirty" type="button" class="btn" :disabled="busy" @click="toggle(f)">取消重命名</button>
+            <button v-else type="button" class="btn red" :disabled="busy || uncertain" @click="change('trash', f)">
               移入回收站
             </button>
             <button
-              class="btn soft"
+              :class="['btn', dirty ? 'primary' : 'soft']"
               :disabled="busy || uncertain || changeName === f.name || !changeName"
-              @click="change('rename', f)"
             >
               重命名
             </button>
           </div>
-        </div>
+        </form>
       </section>
     </div>
+    <button v-if="matches.length > limit" class="link full" @click="limit += 50">
+      加载更多文件（已显示 {{ limit }} / {{ matches.length }}）
+    </button>
     <template v-if="data?.file"
       ><p class="sub">{{ size(data.file.bytes) }} {{ data.file.truncated ? '· 仅显示部分内容' : '' }}</p>
       <p v-if="data.file.binary" class="empty">二进制文件无法直接预览。</p>
@@ -419,9 +456,20 @@ function restore(v: TrashEntry) {
   </Frame>
 </template>
 <style scoped>
-.file-entry {
-  padding: 9px 0;
+.file-context {
+  display: flex; align-items: center; gap: 10px; padding: 12px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 15px;
 }
+.file-path { margin-top: 0; }
+.file-path svg { color: var(--muted); }
+.file-search small { flex: none; font-variant-numeric: tabular-nums; }
+.file-search input { margin: 0; }
+.file-entry { padding: 8px 0; }
+.file-entry .grow { overflow-wrap: anywhere; }
+.rename-form { margin: 8px 0 4px; padding: 12px; background: var(--bg); border-radius: 12px; }
+.rename-form input { background: var(--paper); }
+.head .mono { flex: 1; min-width: 0; }
+.head button { flex: none; }
 .file-entry + .file-entry {
   border-top: 1px solid var(--line);
 }

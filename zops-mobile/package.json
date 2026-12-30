@@ -1,14 +1,14 @@
 {
   "name": "zops-mobile",
   "private": true,
-  "version": "2.8.1",
-  "releaseNotes": "修复跨端切换厂商后清错密钥、主机核验重试与团队权限提示。正式版要求 HTTPS，升级前请确认服务器地址。",
+  "version": "3.1.14",
+  "releaseNotes": "工具页同步网页版账号头像，支持刷新和返回前台时更新。未设置或读取失败时显示默认头像。巡检策略加载失败后可原地重试。",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vue-tsc --noEmit && vite build",
     "test:ui": "node tests/ui.mjs",
-    "test:android": "node tests/android.mjs",
+    "test:android": "node tests/android.mjs && node tests/maintenance.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "apk:update": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-apk.ps1 -Update",
     "apk:debug": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-apk.ps1"

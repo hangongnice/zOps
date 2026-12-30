@@ -20,6 +20,8 @@ page.setDefaultTimeout(4800)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 const calls = []
+let modeArrived
+const modeResponse = new Promise(resolve => { modeArrived = resolve })
 let vault,
   failure = '',
   edition = 'personal',
@@ -68,18 +70,24 @@ const write = async (plugin, action, o) => {
     return ok({ token })
   }
   assert.equal(o.token, token)
+  if (path === '/users/me/avatar') return ok({ username: user.username, image: null })
   if (path === '/users/me') {
     if (failure === '401') return { status: 401, text: '{' }
-    if (failure === 'offline') return { status: 503, text: '' }
+    if (failure === 'parallel') await modeResponse
+    if (failure === 'offline' || failure === 'offline-mode') return { status: 503, text: '' }
     if (failure === 'late') await new Promise((r) => setTimeout(r, 600))
     return ok({
       ...user,
       id: failure === 'id' ? '22' : user.id,
-      mustChangePassword: failure === 'password',
+      mustChangePassword: failure === 'password' || failure === 'wrong-space',
       teamSelectionRequired: failure === 'join'
     })
   }
-  if (path === '/system/mode') return ok({ mode: failure === 'mode' ? 'enterprise' : edition })
+  if (path === '/system/mode') {
+    if (failure === 'parallel') modeArrived()
+    return ok({ mode: ['mode','wrong-space','offline-mode'].includes(failure) ? 'enterprise' : edition })
+  }
+  if (path === '/users/me/password') return ok(null)
   if (path === '/auth/logout') {
     assert.equal(vault, null)
     if (failure === 'logout') {
@@ -170,7 +178,10 @@ const snap = (name) => page.screenshot({ path: shots + '/' + name + '.png' })
 const reload = () => page.reload({ waitUntil: 'domcontentloaded' })
 try {
   await page.goto(origin)
+  failure = 'parallel'
   await login()
+  failure = ''
+  await page.locator('.summary .nums button').last().getByText('4', {exact:true}).waitFor()
   const stored = await page.evaluate(() => JSON.stringify(localStorage))
   assert(!stored.includes(token) && !stored.includes('test-secret') && !stored.includes('tester'))
   assert(vault && vault.id === user.id)
@@ -192,7 +203,7 @@ try {
   await page.waitForTimeout(700)
   await form()
   assert.equal(vault, null)
-  for (const reason of ['401', 'id', 'password', 'join', 'mode']) {
+  for (const reason of ['401', 'id', 'password', 'join', 'mode', 'offline-mode']) {
     failure = ''
     await login()
     failure = reason
@@ -200,6 +211,19 @@ try {
     await form()
     assert.equal(vault, null, reason)
   }
+  failure = 'password'
+  await page.getByLabel('账号', { exact: true }).fill('tester')
+  await page.getByLabel('密码', { exact: true }).fill('test-secret')
+  await click('登录')
+  await page.getByLabel('新密码', {exact:true}).fill('changed-test-secret')
+  failure = 'wrong-space'
+  await click('保存新密码')
+  await page.getByRole('alert').filter({hasText:'所选空间不符'}).waitFor()
+  assert(!calls.includes('/users/me/password'))
+  failure = 'password'
+  await click('保存新密码')
+  await page.getByRole('alert').filter({hasText:'密码已修改'}).waitFor()
+  assert.equal(calls.filter(p => p === '/users/me/password').length, 1)
   failure = 'keystore'
   await login()
   assert(!vault)
@@ -217,6 +241,8 @@ try {
   await reload()
   await main()
   assert(vault.base.endsWith('/team-edition'))
+  // 后续计数只覆盖切换地址后的恢复，先等原空间完成首页同步与排查计数。
+  await page.locator('.summary .nums button').last().getByText('4', {exact:true}).waitFor()
   const count = calls.length
   await page.evaluate(() => localStorage.setItem('v2.address', 'https://changed.invalid'))
   await reload()

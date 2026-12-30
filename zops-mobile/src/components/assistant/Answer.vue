@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, h } from 'vue'
-import { parseMarkdown, type Inline } from '../../lib/assistant/markdown'
+import CodeBlock from './CodeBlock.vue'
+import { createStreamParser, parseMarkdown, type Inline } from '../../lib/assistant/markdown'
 import { choiceReply } from '../../lib/assistant/genui'
-const props = defineProps<{ text: string }>()
+const props = defineProps<{ text: string; streaming?: boolean }>()
 defineEmits<{ draft: [text: string] }>()
-const blocks = computed(() => parseMarkdown(props.text))
+const parse = props.streaming ? createStreamParser() : parseMarkdown
+const blocks = computed(() => parse(props.text))
 // Only Vue text nodes and explicit markup. Don't inject HTML or open URLs from model output.
 const Rich = (p: { parts: Inline[] }) =>
   h(
@@ -18,14 +20,14 @@ const Rich = (p: { parts: Inline[] }) =>
 </script>
 <template>
   <div class="answer">
-    <template v-for="(b, i) in blocks" :key="i">
+    <template v-for="(b, i) in blocks" :key="i" v-memo="[b]">
       <p v-if="b.type === 'p'"><Rich :parts="b.inlines" /></p>
       <h3 v-else-if="b.type === 'h'"><Rich :parts="b.inlines" /></h3>
       <blockquote v-else-if="b.type === 'quote'"><Rich :parts="b.inlines" /></blockquote>
       <component v-else-if="b.type === 'ul' || b.type === 'ol'" :is="b.type"
         ><li v-for="v in b.items"><Rich :parts="v" /></li
       ></component>
-      <pre v-else-if="b.type === 'code'" class="trace">{{ b.text }}</pre>
+      <CodeBlock v-else-if="b.type === 'code'" :text="b.text" :label="b.lang || '代码'" />
       <div v-else-if="b.type === 'table'" class="ai-table">
         <table>
           <thead>

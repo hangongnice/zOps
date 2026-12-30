@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { auth, api, hosts, hostName, useLoad } from '../lib/state'
-import { withLock, useWrite } from '../lib/write'
+import { beforePageChange, withLock, useWrite } from '../lib/write'
 import { routeId } from '../lib/entityId'
 import { same, when } from '../lib/rules'
 import { taskBody, sameTask, runLabels } from '../lib/ops'
@@ -18,6 +18,7 @@ const path = '/schedules',
   creating = route.params.id === 'new',
   runs = route.params.id === 'runs'
 const form = ref({ name: '', groupName: '', command: '', hostId: '', enabled: 0, cronExpr: '0 9 * * *' })
+const initialForm = JSON.stringify(form.value)
 const q = ref(''),
   status = ref('全部'),
   done = ref(false)
@@ -44,7 +45,7 @@ const owner = computed(() => creating || (!!task.value && auth.value?.me.usernam
 const title = creating ? '新建定时任务' : id ? '任务详情' : runs ? '执行记录' : '定时任务'
 const selected = computed(() => hosts.value.find((h) => same(h.id, form.value.hostId)))
 const dirty = computed(() => {
-  if (creating) return !!(form.value.name || form.value.command || form.value.hostId)
+  if (creating) return JSON.stringify(form.value) !== initialForm
   if (!task.value) return false
   try {
     return JSON.stringify(taskBody(form.value)) !== JSON.stringify(taskBody(task.value))
@@ -75,7 +76,7 @@ const records = computed(
 )
 type Receipt = { success: boolean; uncertain?: boolean; result: string; runAt: string }
 const receipt = ref<Receipt>()
-onBeforeRouteLeave(
+beforePageChange(
   () =>
     !owner.value ||
     !dirty.value ||
@@ -157,7 +158,7 @@ function perform(action: 'run' | 'save' | 'delete') {
           placeholder="搜索任务或主机"
           type="search"
       /></label>
-      <div class="tabs">
+      <div class="tabs state-switch">
         <button
           v-for="s in runs ? ['全部', '成功', '异常'] : ['全部', '启用', '停用']"
           class="tab"
@@ -238,9 +239,9 @@ function perform(action: 'run' | 'save' | 'delete') {
           <label>Cron 表达式<input class="mono" v-model="form.cronExpr" maxlength="64" /></label>
           <small>按服务端时区执行，运行时由服务端验证只读权限。</small>
           <div class="actions">
-            <button class="link" @click="form.cronExpr = '0 * * * *'">每小时</button
-            ><button class="link" @click="form.cronExpr = '0 9 * * *'">每天 09:00</button
-            ><button class="link" @click="form.cronExpr = '0 9 * * 1-5'">工作日 09:00</button>
+            <button class="link cron-option" :aria-pressed="form.cronExpr === '0 * * * *'" @click="form.cronExpr = '0 * * * *'">每小时</button
+            ><button class="link cron-option" :aria-pressed="form.cronExpr === '0 9 * * *'" @click="form.cronExpr = '0 9 * * *'">每天 09:00</button
+            ><button class="link cron-option" :aria-pressed="form.cronExpr === '0 9 * * 1-5'" @click="form.cronExpr = '0 9 * * 1-5'">工作日 09:00</button>
           </div>
           <label class="check"
             ><input

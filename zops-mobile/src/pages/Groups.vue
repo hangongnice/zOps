@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Frame from '../components/Frame.vue'
 import Row from '../components/Row.vue'
 import I from '../components/I.vue'
-import { api, auth, fleet, hosts, useLoad } from '../lib/state'
+import HostChecklist from '../components/HostChecklist.vue'
+import { api, auth, liveHosts, hostIndex, useLoad } from '../lib/state'
 import { ask } from '../lib/ui'
 import { same, statusLabel } from '../lib/rules'
 import { routeId } from '../lib/entityId'
 import type { HostGroup, HostGroupForm } from '../lib/opsModels'
 import { groupBody, sameGroup } from '../lib/ops'
-import { useWrite, withLock } from '../lib/write'
+import { beforePageChange, useWrite, withLock } from '../lib/write'
 const route = useRoute(),
   router = useRouter(),
   creating = route.params.id === 'new',
@@ -21,6 +22,7 @@ const q = ref(''),
   kind = ref(''),
   done = ref(false)
 const form = ref<HostGroupForm>({ name: '', description: '', hostIds: [], type: 'GROUP' })
+const initialForm = JSON.stringify(form.value)
 const { data, error, loading, refresh } = useLoad(async () => {
   const groups = await api().get<HostGroup[]>(path)
   const active = groups.find((g) => same(g.id, id))
@@ -45,15 +47,14 @@ const list = computed(
         matches([g.name, g.description, ...g.hosts.map((h) => h.name)].join(' '))
     ) || []
 )
-const options = computed(() => hosts.value.filter((h) => matches(h.name + ' ' + h.host)))
-const hidden = computed(() => form.value.hostIds.filter((v) => !hosts.value.some((h) => same(v, h.id))))
+const hidden = computed(() => form.value.hostIds.filter(v => !hostIndex.value.has(String(v))))
 function state(key: unknown) {
-  const h = fleet.value?.hosts.find((h) => same(h.hostId, key))
+  const h = liveHosts.value.get(String(key))
   return h ? statusLabel(h) : '未采样'
 }
 const dirty = computed(() => {
   if (!edit) return false
-  if (creating) return !!(form.value.name || form.value.hostIds.length || form.value.description)
+  if (creating) return JSON.stringify(form.value) !== initialForm
   if (!group.value) return false
   try {
     return JSON.stringify(groupBody(group.value)) !== JSON.stringify(groupBody(form.value))
@@ -61,7 +62,7 @@ const dirty = computed(() => {
     return true
   }
 })
-onBeforeRouteLeave(
+beforePageChange(
   () =>
     !auth.value ||
     !dirty.value ||
@@ -82,7 +83,7 @@ function save(remove = false) {
         '\n共 ' +
         body!.hostIds.length +
         ' 台主机\n' +
-        body!.hostIds.map((h) => hosts.value.find((x) => same(h, x.id))?.name || '#' + h).join('、')
+        body!.hostIds.map((h) => hostIndex.value.get(String(h))?.name || '#' + h).join('、')
     if (!(await ask(title + '？', text, title, remove))) return
     if (creating) await commit(() => c.post(path, body))
     else if (id && original)
@@ -126,11 +127,7 @@ function save(remove = false) {
         <div class="card">
           <h3>已选 {{ form.hostIds.length }} 台</h3>
           <p v-if="hidden.length" class="chip warn">本次保留 {{ hidden.length }} 条暂不可见的原成员记录。</p>
-          <input type="search" v-model="q" aria-label="查找成员" placeholder="输入主机名或地址" />
-          <label class="check" v-for="h in options" :key="h.id"
-            ><input type="checkbox" v-model="form.hostIds" :value="String(h.id)" />{{ h.name
-            }}<small>{{ h.env }} · {{ h.host }}</small></label
-          >
+          <HostChecklist v-model="form.hostIds" label="查找成员" />
         </div>
       </fieldset>
     </template>
@@ -166,7 +163,7 @@ function save(remove = false) {
           placeholder="搜索分组或成员主机"
           aria-label="搜索分组"
       /></label>
-      <div class="tabs">
+      <div class="tabs state-switch">
         <button
           class="tab"
           v-for="[k, n] in [

@@ -28,14 +28,14 @@
     <style>
       html {
         background: var(--app-bg);
-        --app-bg: #f3f6fa;
+        --app-bg: #f3f6fb;
       }
       html[data-skin='tide'] {
         --app-bg: #f2f6fb;
       }
       html[data-theme='dark'] {
         color-scheme: dark;
-        --app-bg: #101115;
+        --app-bg: #0b1220;
       }
       html[data-skin='tide'][data-theme='dark'] {
         --app-bg: #0d1117;
@@ -44,7 +44,63 @@
     <title>zOps 智维</title>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="phone">
+      <div id="signin">
+        <header class="bar" id="login-actions"></header>
+        <main class="login">
+          <div class="scenery login-hero">
+            <div class="flex">
+              <img src="/src/assets/brand.svg" width="36" height="36" alt="" />
+              <h1>zOps 智维</h1>
+            </div>
+            <p class="muted">登录运维工作区</p>
+          </div>
+        </main>
+      </div>
+      <div id="app"></div>
+    </div>
+    <svg id="login-icons" style="display:none" aria-hidden="true"><!-- login-icons --></svg>
+    <template id="login-fields">
+      <form class="card">
+        <fieldset class="stack">
+          <div class="tabs">
+            <button type="button" class="tab"><span>个人版</span></button>
+            <button type="button" class="tab"><span>团队版</span></button>
+          </div>
+          <label>
+            <span class="field-name"><svg aria-hidden="true"><use href="#i-globe" /></svg>服务地址</span>
+            <input id="session-address" type="url" inputmode="url" enterkeyhint="next" required
+              placeholder="https://ops.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+          <label>
+            <span class="field-name"><svg aria-hidden="true"><use href="#i-network" /></svg>团队路径</span>
+            <input id="session-prefix" enterkeyhint="next" placeholder="独立部署可留空"
+              autocapitalize="off" autocorrect="off" spellcheck="false" />
+          </label>
+          <label>
+            <span class="field-name"><svg aria-hidden="true"><use href="#i-user-round" /></svg>账号</span>
+            <input id="session-user" required placeholder="输入登录账号" autocomplete="username"
+              enterkeyhint="next" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          </label>
+          <div id="password-field" class="login-secret">
+            <label for="session-password" class="field-name">
+              <svg aria-hidden="true"><use href="#i-lock-keyhole" /></svg>密码
+            </label>
+            <input id="session-password" type="password" required placeholder="输入登录密码"
+              enterkeyhint="go" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          </div>
+          <label class="check" hidden>
+            <input type="checkbox" />
+            <span>保持登录</span>
+            <small>仅限此设备</small>
+          </label>
+          <div id="login-tail"><button class="btn primary">登录</button></div>
+        </fieldset>
+      </form>
+    </template>
+    <script>
+      if (prefs.theme === 'dark') document.getElementById('phone').classList.add('night')
+    </script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

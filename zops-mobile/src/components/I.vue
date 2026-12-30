@@ -1,4 +1,9 @@
+<script lang="ts">
+const inline = new Set(Array.from(document.querySelectorAll('#login-icons symbol'), el => el.id))
+</script>
 <script setup lang="ts">
+import icons from '../icons.svg?no-inline'
+
 defineProps<{ name: string; n?: number }>()
 </script>
 <template>
@@ -12,6 +17,6 @@ defineProps<{ name: string; n?: number }>()
     stroke-linecap="round"
     stroke-linejoin="round"
   >
-    <use :href="'#i-' + name" />
+    <use :href="(inline.has('i-' + name) ? '' : icons) + '#i-' + name" />
   </svg>
 </template>
