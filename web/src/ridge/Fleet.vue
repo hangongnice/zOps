@@ -46,11 +46,13 @@ const list=computed(()=>{
  if(sort.value.length)data.sort((a,b)=>compareHosts(a,b,sort.value))
  return data
 })
-const size=computed(()=>props.short?4:8)
-const pages=computed(()=>Math.max(1,Math.ceil(list.value.length/size.value)))
-const section=computed(()=>list.value.slice((page.value-1)*size.value,page.value*size.value))
+const size=8
+const pages=computed(()=>Math.max(1,Math.ceil(list.value.length/size)))
+const section=computed(()=>props.short?list.value:list.value.slice((page.value-1)*size,page.value*size))
 const paths=computed(()=>new Map(section.value.map(h=>[h.hostId,keys.map(k=>spark(props.history?.get(h.hostId)??[],k))])))
 watch([pages, () => props.rows.length], ([n,count]) => { if (count) page.value=Math.min(n,page.value) })
+const table=ref<HTMLElement>()
+watch([filter,sort],()=>{if(props.short && table.value) table.value.scrollTop=0})
 watch([query,filter,group,onlyStar,sort],()=>page.value=1,{flush:'sync'})
 if (!props.short) useListQuery(router, () => ({
   q: query.value || undefined,
@@ -94,11 +96,13 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
     <select v-model="group" aria-label="选择资源组"><option :value="null">全部分组</option><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select>
     <label class="rz-field" data-guide="搜索主机列表"><RIcon name="search" :size="15"/><input v-model="query" type="search" placeholder="主机名或 IP" aria-label="搜索主机列表"></label>
     </template>
-    <select v-else v-model="filter" aria-label="筛选主机状态"><option v-for="[k,n] in categories" :key="k" :value="k">{{k==='all'?'全部状态':n}}</option></select>
+    <button v-else-if="sort.length" class="rz-link" @click="sort=[]">恢复默认排序</button>
+    <select v-if="short" v-model="filter" aria-label="筛选主机状态"><option v-for="[k,n] in categories" :key="k" :value="k">{{k==='all'?'全部状态':n}}</option></select>
     <RouterLink v-if="short" class="rz-link" :to="{name:'hosts'}">查看全部<RIcon name="arrow-up-right" :size="14"/></RouterLink>
    </div>
   </header>
-  <div class="rz-sort-note" v-if="sort.length"><span>{{sort.map(r=>({name:'主机名称',cpu:'CPU',mem:'内存',disk:'磁盘'}[r.column])+(r.asc?' ↑':' ↓')).join('　›　')}}</span><button @click="sort=[]">恢复默认排序</button></div>
+  <div class="rz-sort-note" v-if="!short && sort.length"><span>{{sort.map(r=>({name:'主机名称',cpu:'CPU',mem:'内存',disk:'磁盘'}[r.column])+(r.asc?' ↑':' ↓')).join('　›　')}}</span><button @click="sort=[]">恢复默认排序</button></div>
+  <div ref="table" class="fleet-table">
   <div class="rz-hrow heading"><button @click="order('name')" :class="{sorted:rank('name')}" :title="announce('name')" :aria-label="announce('name')">主机名称 <RIcon :name="symbol('name')" :size="12"/><sup v-if="rank('name')&&sort.length>1">{{rank('name')}}</sup></button><span>状态</span>
    <button v-for="(k,i) in keys" :key="k" @click="order(k)" :class="{sorted:rank(k)}" :aria-label="announce(k)" :title="announce(k)">{{['CPU','内存','磁盘'][i]}}<span>使用率</span><RIcon :name="symbol(k)" :size="12"/><sup v-if="rank(k)&&sort.length>1">{{rank(k)}}</sup></button><span>最近采集</span><span>{{short?'':'快捷操作'}}</span>
   </div>
@@ -131,6 +135,7 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
     </template>
     <button class="rz-link" @click="detail(h.hostId)" title="主机详情"><span v-if="short">详情</span><RIcon name="chevron-right" :size="15"/></button>
    </div>
+  </div>
   </div>
   <EmptyState v-if="!rows.length" title="暂无可管理的主机" sub="添加 Linux 主机后，可查看连接状态和资源使用情况。" :compact="short">
     <HostSetupLink v-if="short"/>

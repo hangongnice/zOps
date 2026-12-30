@@ -208,3 +208,12 @@
   .ridge-live .main .rz-fleet.rz-card .rz-hrow.record .metric-number,
  .ridge-live .main .rz-fleet.rz-card .rz-hrow.record .rz-bar .live-value{min-width:0}
 }
+
+.rz-fleet.short .fleet-table{overflow-y:auto;max-height:60vh}
+.rz-fleet.short .fleet-table .heading{position:sticky;top:0;z-index:1}
+@media(min-width:761px){
+  .rz-fleet.short .fleet-table{--row-height:46px;max-height:calc(38px + 5 * var(--row-height));scroll-padding-top:38px}
+  .ridge-live .main .rz-fleet.short .fleet-table .rz-hrow.heading{min-height:38px}
+  .ridge-live .main .rz-fleet.short .fleet-table .rz-hrow.record{min-height:var(--row-height)}
+  .ridge-live .main .rz-fleet.short>header,.ridge-live .main .rz-fleet.short .rz-tabs button{min-height:48px;height:48px}
+}

@@ -39,3 +39,31 @@ it('从链接恢复筛选、排序及页码，搜索重置分页，后退恢复�
     expect(router.currentRoute.value.fullPath).toBe('/other')
   } finally { page.unmount() }
 })
+
+it('总览保留全部主机，排序和筛选回到列表顶部，重置按钮位于筛选框前', async () => {
+  const router = createRouter({history:createMemoryHistory(), routes:[{path:'/hosts',name:'hosts',component:Fleet}]})
+  await router.push('/hosts')
+  const rows = Array.from({length:12}, (_,i) => ({
+    hostId:i+1, name:'server-'+(i+1), address:'demo', cpu:i, status:i?'online':'offline', openAlerts:0,
+  } as HostSummary))
+  const page = mount(Fleet, {props:{rows,short:true}, global:{plugins:[router]}})
+  try {
+    const table = page.get('.fleet-table').element
+    expect(page.findAll('.record')).toHaveLength(12)
+    expect(page.find('header button').exists()).toBe(false)
+    table.scrollTop = 100
+    await page.findAll('.heading button')[1].trigger('click')
+    expect(table.scrollTop).toBe(0)
+    expect(page.get('.record').text()).toContain('server-12')
+    await page.get('.heading button').trigger('click')
+    expect(page.findAll('.sorted sup')).toHaveLength(2)
+    expect(page.find('.rz-sort-note').exists()).toBe(false)
+    expect(page.find('header button + select').exists()).toBe(true)
+    await page.get('header button').trigger('click')
+    expect(page.find('.sorted').exists()).toBe(false)
+    table.scrollTop = 100
+    await page.get('select').setValue('offline')
+    expect(table.scrollTop).toBe(0)
+    expect(page.findAll('.record')).toHaveLength(1)
+  } finally { page.unmount() }
+})
