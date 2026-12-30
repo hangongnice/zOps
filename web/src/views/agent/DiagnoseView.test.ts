@@ -834,6 +834,25 @@ describe('诊断台 · 带 query 进入必须生效（P0 回归）', () => {
     wrapper.unmount()
   })
 
+  it.each(['先核对网关流量', '/var/log/nginx/error.log'])('保留手写草稿 %s 时不切到部署模式，确认后仅填入模板', async (draft) => {
+    const { wrapper } = await mountViaRoute('/diagnose')
+    const input = wrapper.get('textarea.composer-input')
+    await input.setValue(draft)
+    messageBoxMock.confirm.mockRejectedValueOnce('cancel')
+    const tasks = wrapper.findAll('.ops-item')
+    expect(tasks.map(t => t.get('.scenario-kind').text())).toEqual(['只读', '部署', '部署', '只读'])
+    await tasks[1].trigger('click')
+    await flushPromises()
+    expect(messageBoxMock.confirm).toHaveBeenLastCalledWith(expect.any(String), '替换当前草稿？', expect.any(Object))
+    expect((input.element as HTMLTextAreaElement).value).toBe(draft)
+    expect(wrapper.get('.context-strip').text()).toContain('只读排查')
+    await tasks[0].trigger('click')
+    await flushPromises()
+    expect((input.element as HTMLTextAreaElement).value).not.toBe(draft)
+    expect(createSession).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('部署授权有效时，项目上线先填入草稿，发送时按部署模式创建会话', async () => {
     const { wrapper } = await mountViaRoute('/diagnose')
     // 选择全部主机，避免在单元测试里请求团队版的单机资源锁。

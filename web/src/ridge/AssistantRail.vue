@@ -9,6 +9,11 @@ const props=defineProps<{hostId:number|null;sessionId:number|null;workspaceId:nu
 const sessions=ref<AgentSession[]>([]),rows=ref<HostSummary[]>([])
 const historyError=ref(false),hostError=ref(false),pending=ref(false)
 const selected=computed(()=>rows.value.find(x=>x.hostId===props.hostId))
+const statusText=computed(()=>{
+  const host=selected.value
+  if(!host || host.stale) return '数据过期'
+  return host.status==='online'?'在线':host.status==='offline'?'离线':'未知'
+})
 let version=0, timer:number|undefined, active=false
 async function refresh(){
  if(!active||document.hidden)return
@@ -39,12 +44,14 @@ function stop(){
 onMounted(start);onActivated(start);onBeforeUnmount(stop);onDeactivated(stop)
 </script>
 <template><aside class="rz-rail" aria-label="排查上下文">
- <section class="rz-card"><header><h2>当前主机</h2><button class="rz-ib" aria-label="刷新主机状态" @click="refresh" :disabled="pending"><RIcon name="refresh-cw" :size="15"/></button></header>
+ <section class="rz-card"><header><h2>当前主机</h2>
+   <span v-if="!hostError && selected && !multi" class="rail-status" :class="selected.stale?'stale':selected.status">{{statusText}}</span>
+   <button class="rz-ib" aria-label="刷新主机状态" @click="refresh" :disabled="pending"><RIcon name="refresh-cw" :size="15"/></button></header>
  <div v-if="hostError" class="rz-blank">状态读取失败</div>
  <template v-else-if="selected&&!multi">
- <RouterLink class="rz-machine assistant-host" :to="{name:'host-detail',params:{id:selected.hostId}}"><RIcon name="server"/><span>{{selected.name}}<small>{{selected.address}}</small></span><RIcon name="chevron-right" :size="15"/></RouterLink>
+ <RouterLink class="rz-machine assistant-host" :title="selected.name+' · '+selected.address" :to="{name:'host-detail',params:{id:selected.hostId}}"><RIcon name="server"/><span>{{selected.name}}<small>{{selected.address}}</small></span><RIcon name="chevron-right" :size="15"/></RouterLink>
  <div class="rail-gauges">
-   <div v-for="(k,i) in keys" :key="k" :class="['host-ring',k,{hot:(selected[k]??0)>=85}]" :title="['CPU 使用率','内存使用率','磁盘使用率'][i]">
+   <div v-for="(k,i) in keys" :key="k" :class="['host-ring',k,{hot:!selected.stale && selected.status==='online' && (selected[k]??0)>=85}]" :title="['CPU 使用率','内存使用率','磁盘使用率'][i]">
     <div>
       <svg viewBox="0 0 68 68" aria-hidden="true" fill="none" stroke-width="5">
         <circle cx="34" cy="34" r="29" stroke="var(--bg-inset)"/>
@@ -56,12 +63,33 @@ onMounted(start);onActivated(start);onBeforeUnmount(stop);onDeactivated(stop)
     <span>{{['CPU','内存','磁盘'][i]}}</span>
    </div>
  </div>
+ <div v-if="selected.collectedAt" class="rail-stamp">最近采集 {{new Date(selected.collectedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}}</div>
  </template>
  <div v-else class="rz-blank"><RIcon name="server" :size="23"/>{{multi?'已选择多个运维对象':pending?'读取中…':rows.length?'请在左侧选择主机':'暂无授权主机'}}<RouterLink class="rz-link" to="/hosts">主机管理 →</RouterLink></div>
  </section>
  <section class="rz-card rail-sessions"><header><h2>历史会话</h2><button class="rz-ib" title="刷新历史" aria-label="刷新历史" @click="refresh"><RIcon name="history" :size="17"/></button></header>
  <div v-if="!sessions.length" class="rz-blank">{{historyError?'历史会话读取失败':pending?'读取中…':'暂无历史会话'}}</div>
- <RouterLink v-for="s in sessions" :key="s.id" :to="{name:'diagnose',query:{session:s.id}}" :class="['rz-machine',{chosen:s.id===sessionId}]"><RIcon name="message-square-text" :size="16"/><span>{{s.title||'未命名会话'}}<small>{{new Date(s.updatedAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}}</small></span></RouterLink>
+ <div v-else class="rail-history" tabindex="0" role="region" aria-label="最近会话列表">
+  <RouterLink v-for="s in sessions" :key="s.id" :title="s.title||'未命名会话'" :aria-current="s.id===sessionId?'page':undefined" :to="{name:'diagnose',query:{session:s.id}}" :class="['rz-machine',{chosen:s.id===sessionId}]"><RIcon name="message-square-text" :size="16"/><span>{{s.title||'未命名会话'}}<small>{{new Date(s.updatedAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}}</small></span></RouterLink>
+ </div>
  </section>
  <section class="rz-card rz-more"><RouterLink to="/experts"><RIcon name="users-round"/>专家团</RouterLink><RouterLink to="/model-settings"><RIcon name="settings-2"/>模型设置</RouterLink></section>
 </aside></template>
+<style scoped>
+.rz-rail .rz-card header { gap:8px }
+.rz-rail header .rz-ib { margin-left:auto }
+.rail-status { display:inline-flex;align-items:center;gap:5px;color:var(--text-muted);font-size:12px }
+.rail-status::before { content:"";width:6px;height:6px;background:currentColor;border-radius:50% }
+.rail-status.online { color:var(--success) }
+.rail-status.offline,.rail-status.stale { color:var(--danger) }
+.rail-stamp { text-align:center;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;margin-top:5px }
+.rz-rail .rail-sessions { display:flex;flex-direction:column;flex:1 1 0;min-height:145px }
+.rail-history { overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain }
+.rail-history:focus-visible { outline:2px solid var(--accent);outline-offset:1px }
+.rz-rail .rail-history .rz-machine { padding:7px 8px;gap:9px }
+.rz-rail .rail-history .rz-machine small {margin-top:1px;font-size:12px}
+.rz-rail .rail-gauges {padding-top:12px}
+.rz-rail .rz-more { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:6px 10px }
+.rz-rail .rz-more a {min-height:36px;gap:6px;white-space:nowrap}
+@media(max-width:1090px){.rz-rail .rz-more a {font-size:12px;gap:3px}}
+</style>

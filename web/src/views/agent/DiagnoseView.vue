@@ -1532,21 +1532,36 @@ function onComposerInput() {
 
 async function pickSlash(item: { prompt: string; deploy?: boolean }) {
   if (choosingScenario.value) return
+  const shortcut = slashOpen.value && /^\/\S*$/.test(input.value.trim()) && slashItems.value.some(s => s.prompt === item.prompt)
   slashOpen.value = false
   const mode = item.deploy ? 'DEPLOY' : 'DIAGNOSE'
-  if (mode !== taskMode.value) {
-    if (msgs.value.length || running.value) return
-    choosingScenario.value = true
-    try {
+  if (mode !== taskMode.value && (msgs.value.length || running.value)) return
+  choosingScenario.value = true
+  try {
+    const draft = input.value
+    if (draft.trim() && !shortcut && !opsShortcuts.some(s => s.prompt === draft)) {
+      const session = sessionId.value
+      const host = hostId.value
+      const group = groupId.value
+      try {
+        await ElMessageBox.confirm('将用任务模板替换已输入的文字，不会自动发送。', '替换当前草稿？', {
+          confirmButtonText: '替换', cancelButtonText: '保留草稿', type: 'warning',
+        })
+      } catch { return }
+      if (!viewActive.value || input.value !== draft || sessionId.value !== session ||
+        hostId.value !== host || groupId.value !== group) return
+    }
+    if (mode !== taskMode.value) {
+      if (msgs.value.length || running.value) return
       await switchTaskMode(mode)
       if (mode !== taskMode.value) return
-    } finally {
-      choosingScenario.value = false
     }
+    input.value = item.prompt
+    await nextTick()
+    inputRef.value?.focus()
+  } finally {
+    choosingScenario.value = false
   }
-  input.value = item.prompt
-  await nextTick()
-  inputRef.value?.focus()
 }
 
 const { attachments, fileInput, addFiles, onFilePicked, removeAttachment } = useAttachments()
@@ -2183,7 +2198,7 @@ const railHidden = ref(false)
 
 <template>
   <div
-    class="page diagnosis-workspace"
+    class="page diagnosis-workspace assistant-workspace"
     @dragenter="onPageDragEnter"
     @dragover="onPageDragOver"
     @dragleave="onPageDragLeave"
@@ -2287,7 +2302,10 @@ const railHidden = ref(false)
 
           <section v-if="hasTarget && !loadError && !materialSource" class="ops-panel" aria-labelledby="scenario-title">
             <div class="preset-head">
-              <h2 id="scenario-title">常用运维任务</h2>
+              <div class="preset-title">
+                <h2 id="scenario-title">常用运维任务</h2>
+                <span>选择后填入草稿，确认后再发送</span>
+              </div>
               <div class="preset-actions">
                 <button v-if="hostId" type="button" class="release-shortcut" @click="router.push({name:'releases',query:{ai:'plan',host:String(hostId)}})">AI 编排项目上线</button>
                 <button type="button" class="scenarios-toggle" :aria-expanded="moreScenarios" aria-controls="scenario-list"
@@ -2308,6 +2326,7 @@ const railHidden = ref(false)
                   </svg>
                 </span>
                 <strong>{{ s.label }}</strong>
+                <span class="scenario-kind" :class="{ 'change-task': s.deploy }">{{ s.deploy ? '部署' : '只读' }}</span>
                 <span class="scenario-detail">{{ s.detail }}</span>
               </button>
             </div>
@@ -2319,8 +2338,10 @@ const railHidden = ref(false)
       <template v-else>
 
         <header class="conversation-head">
-          <span v-if="taskMode === 'DEPLOY' && !materialSource" class="deploy-mark">可执行变更</span>
           <h1>{{ materialSource ? materialTitle : taskMode === 'DEPLOY' ? '部署记录' : '排查记录' }}</h1>
+          <span v-if="!materialSource" :class="taskMode === 'DEPLOY' ? 'deploy-mark' : 'read-mark'">
+            {{ taskMode === 'DEPLOY' ? '可执行变更' : '只读排查' }}
+          </span>
           <button v-if="hasReport" type="button" class="report-jump" @click="locateReport">
             最新结论 <span aria-hidden="true">↓</span>
           </button>

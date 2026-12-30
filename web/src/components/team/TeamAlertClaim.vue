@@ -48,7 +48,7 @@ onBeforeUnmount(()=>++seq)
     </template>
     <template v-else-if="alert.status!=='resolved' && board">
       <span>尚未认领 · 确认告警不会分配负责人</span>
-      <button v-if="alert.canOperate && board.role!=='READONLY'" class="sk-btn sk-btn-primary" @click="refresh(true)">认领告警</button>
+      <button v-if="alert.canOperate && board.role!=='READONLY'" class="sk-btn" @click="refresh(true)">认领告警</button>
     </template>
     <span v-else>无关联变更记录</span>
   </section>

@@ -5,7 +5,8 @@ import { useResourceScope } from '@/composables/useResourceScope'
 import '@/styles/pages/host.css'
 import RIcon from '@/ridge/RIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import HostManagementMasthead from '@/components/panel/HostManagementMasthead.vue'
+import ResourceHeading from '@/components/panel/ResourceHeading.vue'
+import HostManagementTabs from '@/components/panel/HostManagementTabs.vue'
 import { toErrorText } from '@/api/http'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { useActiveTeam } from '@/composables/useActiveTeam'
@@ -671,20 +672,28 @@ watch(scopeKey, () => {
 
 <template>
   <div class="sk-page host-workspace" :data-host-view="showTable ? 'monitor' : 'assets'">
-    <HostManagementMasthead subtitle="维护连接信息、身份凭据与主机分组">
+    <ResourceHeading title="主机管理">
       <template #actions>
-        <button v-if="props.ridge" class="sk-btn" type="button" :data-guide-action="showTable && hosts.length ? 'assets' : undefined" @click="showTable=!showTable">{{showTable?'资产管理':'监控列表'}}</button>
-        <RouterLink class="sk-btn sk-btn-ghost" :to="{ name: 'monitor-wall' }">主机监控大屏</RouterLink>
-        <button type="button" class="sk-btn sk-btn-ghost" :disabled="loading" @click="load(); loadGroups()">刷新</button>
+        <div v-if="props.ridge" class="host-views" role="group" aria-label="主机视图">
+          <button type="button" :aria-pressed="showTable" @click="showTable=true"><RIcon name="activity" :size="16"/>监控列表</button>
+          <button type="button" :aria-pressed="!showTable" :data-guide-action="showTable && hosts.length ? 'assets' : undefined" @click="showTable=false"><RIcon name="server" :size="16"/>资产管理</button>
+        </div>
+        <RouterLink class="sk-btn wall-link" title="主机监控大屏" aria-label="主机监控大屏" :to="{ name: 'monitor-wall' }"><RIcon name="monitor" :size="16"/><span>主机监控大屏</span></RouterLink>
+        <button type="button" class="sk-btn host-reload" title="刷新" aria-label="刷新" :disabled="loading" @click="load(); loadGroups()"><RIcon name="refresh-cw" :size="16"/></button>
         <button v-if="!props.ridge || hosts.length || hostStore.loadError" type="button" class="sk-btn sk-btn-primary" :disabled="loading || !!hostStore.loadError" data-guide-action="add" @click="openCreate"><RIcon name="plus" :size="16"/>添加主机</button>
       </template>
-    </HostManagementMasthead>
-    <TeamScopeTabs :scope="scope" :count="hosts.length" @change="selectScope">
-      <span v-if="scope==='team'">负责人用于分工，操作权限由团队角色决定</span>
-    </TeamScopeTabs>
+      <template #tabs>
+        <div class="host-context">
+          <HostManagementTabs />
+          <TeamScopeTabs :scope="scope" :count="hosts.length" @change="selectScope"/>
+        </div>
+      </template>
+    </ResourceHeading>
+    <p v-if="scope==='team'" class="scope-hint">负责人用于分工，操作权限由团队角色决定</p>
+    <p v-if="groupError" class="group-error" role="alert">{{ groupError }} <button type="button" class="link-btn" @click="loadGroups">重试资源组</button></p>
     <template v-if="showTable && !hostStore.loadError">
       <p v-if="metricError" class="rz-warning" role="alert">{{metricError}} <button class="rz-link" @click="readMetrics">重试</button></p>
-      <p v-else-if="!metricReady">正在加载监控数据…</p>
+      <p v-else-if="!metricReady || (loading && !hosts.length)" class="host-notice" role="status">正在加载监控数据…</p>
       <Fleet v-else :key="scopeKey" :rows="scopedMetrics" :ownership="personal ? undefined : ownerLabel" :assets="hosts" :groups="scopedGroups" :can-use="useInTable" :can-edit="canEditInTable" @fingerprint="confirmInTable" @edit="editInTable" @create="openCreate"/>
     </template>
     <p v-else-if="hostStore.loadError" class="host-notice" role="alert">
@@ -706,10 +715,10 @@ watch(scopeKey, () => {
                   <i v-if="item.key" :class="item.key" aria-hidden="true"></i>{{ item.label }} <b>{{ counts[item.key] }}</b>
                 </button>
               </div>
-              <button v-if="completeGroup" type="button" class="sk-btn sk-btn-sm sk-btn-ai group-action" @click="diagnoseGroup">AI 联查此组</button>
+              <button v-if="completeGroup" type="button" class="sk-btn sk-btn-sm sk-btn-ai group-action" aria-label="AI 联查此组" @click="diagnoseGroup">AI 联查此组</button>
             </div>
             <div class="filter-tools">
-              <input v-model="keyword" type="search" aria-label="搜索主机" placeholder="搜索主机…" title="按名称、地址、负责人或标签搜索" />
+              <input v-model="keyword" type="search" aria-label="搜索主机" placeholder="名称、地址、负责人或标签" title="按名称、地址、负责人或标签搜索" />
               <select v-if="envOptions.length || envFilter" v-model="envFilter" aria-label="筛选环境">
                 <option value="">全部环境</option><option v-for="env in envOptions" :key="env" :value="env">{{ env }}</option>
                 <option v-if="envFilter && !envOptions.includes(envFilter)" :value="envFilter">{{ envFilter }}</option>
@@ -719,12 +728,15 @@ watch(scopeKey, () => {
                 <option v-if="groupFilter != null && !selectedGroup" :value="groupFilter">原资源组不可用</option>
               </select>
             </div>
-            <p v-if="groupError" class="group-error" role="alert">{{ groupError }} <button type="button" class="link-btn" @click="loadGroups">重试资源组</button></p>
+            <div v-if="selected && (keyword.trim() || envFilter || stateFilter || groupFilter !== null)" class="asset-match">
+              <span role="status">匹配 {{ filteredHosts.length }} / {{ hosts.length }} 台</span>
+              <button type="button" class="link-btn" @click="clearFilters">清除筛选</button>
+            </div>
           </div>
 
           <template v-if="selected">
             <div class="dir-head" aria-hidden="true">
-              <div class="dir-fields"><span>主机名称与环境</span><span>SSH 地址</span><span>连接状态</span></div>
+              <div class="dir-fields"><span>主机 / SSH 地址</span><span>连接状态</span></div>
               <span>操作</span>
             </div>
             <div ref="directory" class="directory" :class="{ 'is-virtual': virtualHosts }"
@@ -736,15 +748,15 @@ watch(scopeKey, () => {
                   <span class="machine-primary">
                     <span class="machine-ico" aria-hidden="true"><NavIcon name="host" :size="15" /></span>
                     <strong class="machine-name" :title="h.name">{{ h.name }}</strong>
-                    <span v-if="h.env" class="environment">{{ h.env }}</span>
+                    <span v-if="h.env" class="environment" :title="h.env">{{ h.env }}</span>
                   </span>
-                  <code class="machine-addr">{{ h.username }}@{{ h.host }}:{{ h.port }}</code>
+                  <code class="machine-addr" :title="h.username + '@' + h.host + ':' + h.port"><span>{{ h.username }}@{{ h.host }}</span><span>:{{ h.port }}</span></code>
                   <span class="machine-state"><i :class="hostState(h)" aria-hidden="true"></i>{{ statusLabel(h) }}</span>
                 </button>
                 <div class="row-shortcuts">
                   <template v-if="canUse(h)">
                     <RouterLink class="link-btn row-act" :aria-label="h.name + ' 终端'" :to="{ name: 'terminal', query: { host: String(h.id) } }">终端</RouterLink>
-                    <button type="button" class="link-btn link-btn-ai row-act is-ai" :aria-label="h.name + ' AI 诊断'" @click="selectedId = h.id; diagnoseHost(h)">AI 诊断</button>
+                    <button type="button" class="link-btn link-btn-ai row-act is-ai" :aria-label="h.name + ' AI 诊断'" title="AI 诊断" @click="selectedId = h.id; diagnoseHost(h)">AI<span> 诊断</span></button>
                   </template>
                   <button v-else type="button" class="link-btn row-act" :aria-label="h.name + ' 查看详情'" @click="goDetail(h)">详情</button>
                 </div>
@@ -771,7 +783,7 @@ watch(scopeKey, () => {
               <button type="button" class="sk-btn sk-btn-sm" @click="openEdit(selected)">编辑</button>
               <button type="button" class="sk-btn sk-btn-sm danger-outline" @click="onDelete(selected)">删除</button>
             </div>
-            <p class="asset-address"><code>{{ selected.username }}@{{ selected.host }}:{{ selected.port }}</code> · {{ selected.osDesc || '未探测' }}</p>
+            <p class="asset-address"><code>{{ selected.username }}@{{ selected.host }}:{{ selected.port }}</code><span>{{ selected.osDesc || '未探测' }}</span></p>
             <div class="asset-actions">
               <template v-if="canUse(selected)">
                 <button type="button" class="sk-btn sk-btn-ai" @click="diagnoseHost(selected)">AI 诊断</button>
@@ -955,7 +967,25 @@ watch(scopeKey, () => {
 </template>
 
 <style scoped>
-.host-workspace { container: host-list / inline-size; display:grid; grid-auto-rows:max-content; align-content:start; gap:12px; min-width:0; overflow-y:auto; }
+.host-workspace { container: host-list / inline-size; display:grid; grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content; align-content:start; gap:12px; min-width:0; overflow-y:auto; font-variant-numeric:tabular-nums; }
+.host-workspace :deep(.resource-heading.has-tabs) { gap:6px; }
+.host-workspace :deep(.resource-actions .sk-btn) { display:inline-flex; gap:6px; align-items:center; }
+.host-workspace :deep(.resource-actions .host-reload) { width:36px; padding-inline:0; justify-content:center; }
+.host-context,.host-views,.host-views button,.asset-match { display:flex; align-items:center; }
+.host-context { justify-content:space-between; border-bottom:1px solid var(--border); gap:6px 16px; flex-wrap:wrap; }
+.host-context :deep(.p-tabs) { flex:1; min-width:0; }
+.host-workspace .host-context :deep(.p-tabs) { border-bottom:0; }
+.host-context :deep(.resource-scope) { gap:2px; padding-block:4px; }
+.host-context :deep(.resource-scope button) { padding-inline:10px; }
+.host-context :deep(.resource-scope span) { margin:0 0 0 7px; }
+.host-views { background:var(--bg-inset); border-radius:10px; padding:3px; gap:2px; margin-right:5px; }
+.host-views button { justify-content:center; cursor:pointer; border:0; background:none; border-radius:8px; padding:0 11px; height:31px; gap:6px; font-size:13px; white-space:nowrap; color:var(--text-muted); }
+.host-views button[aria-pressed=true] { color:var(--accent); font-weight:600; background:var(--bg-card); box-shadow:0 1px 3px #13244618; }
+.scope-hint,.asset-match { color:var(--text-muted);font-size:13px; }
+.asset-match { width:100%;justify-content:space-between;gap:8px; }
+.asset-match button { min-height:30px; }
+.host-workspace .group-error { padding:10px 14px; border-radius:10px; background:var(--danger-soft); overflow-wrap:anywhere; }
+.host-workspace .group-error button { margin-left:10px; }
 .panel { min-width:0; background:var(--bg-card); border:1px solid var(--card-border); border-radius:var(--r-md); box-shadow:var(--shadow-card); overflow:hidden; }
 .section-head,.asset-actions,.filter-tools,.inventory-bar,.inventory-bar-left,.asset-title-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 h1,h2,h3,p,dl,dd { margin:0; }
@@ -966,7 +996,8 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:2px soli
 .asset-workspace { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); align-items:start; gap:16px; }
 .asset-detail { position:sticky; top:0; min-height:min(620px,calc(100dvh - 150px)); }
 .inventory-list:only-child { grid-column:1 / -1; }
-.inventory-bar { justify-content:space-between; gap:10px 16px; padding:10px 12px; border-bottom:1px solid var(--border); }
+.inventory-bar { justify-content:space-between; gap:10px 16px; padding:14px 16px; border-bottom:1px solid var(--border); }
+.inventory-bar-left { min-width:0; width:100%; justify-content:space-between; }
 .inventory-bar-left { gap:10px; }
 .asset-section .section-head h3 { position:relative; padding-left:12px; }
 .asset-section .section-head h3::before { content:''; position:absolute; left:0; top:50%; width:4px; height:14px; margin-top:-7px; border-radius:10px; background:var(--accent); }
@@ -978,22 +1009,25 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:2px soli
 i.online { background:var(--success); } i.offline { background:var(--danger); }
 .filter-tools { min-width:0; max-width:100%; }
 .filter-tools input,.filter-tools select { height:32px; max-width:100%; min-width:0; padding:0 10px; border:1px solid var(--border-strong); color:var(--text); background:var(--bg-input); border-radius:var(--r-sm); font-size:13px; }
-.filter-tools input { width:clamp(146px, 16cqi, 215px); } .filter-tools select { max-width:175px; }
+.filter-tools { width:100%; }
+.filter-tools input { flex:1 1 155px; }
+.filter-tools select { flex:1 1 100px; max-width:175px; text-overflow:ellipsis; }
+.filter-tools input,.filter-tools select { height:36px; font-size:13px; border-radius:8px; }
 .group-error { flex-basis:100%; color:var(--danger-text); font-size:12.5px; }
 .host-notice,.host-empty { padding:22px 18px; }
 .host-empty,.host-empty-inline { display:grid; justify-items:center; gap:12px; padding:36px 20px; text-align:center; }
 
 /* 表头和行使用相同的两级网格，行内快捷操作与主机选择各自独立。 */
 .dir-head,.directory-entry { display:grid; grid-template-columns:minmax(0,1fr) 152px; align-items:center; }
-.dir-fields,.machine-row { box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 82px; align-items:center; gap:12px; padding:0 12px 0 14px; border-inline-start:3px solid transparent; }
+.dir-fields,.machine-row { box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr) 88px; align-items:center; gap:3px 12px; padding:0 12px 0 14px; border-inline-start:3px solid transparent; }
 .dir-head { height:38px; background:var(--bg-subtle); border-bottom:1px solid var(--border); color:var(--text-muted); font-size:var(--fs-2xs); font-weight:var(--fw-strong); }
 .dir-head > span { text-align:right; padding-inline-end:18px; }
-.directory { --host-row-height:52px; max-height:min(62vh,640px); overflow:auto; overflow-anchor:none; }
+.directory { --host-row-height:60px; max-height:min(62vh,640px); overflow:auto; overflow-anchor:none; }
 .directory-entry { box-sizing:border-box; min-height:var(--host-row-height); border-bottom:1px solid var(--border-faint); transition:background-color var(--dur-fast) var(--ease-out); }
 .directory-entry:last-child { border-bottom-color:transparent; }
 .directory.is-virtual .directory-entry { height:var(--host-row-height); }
-.machine-row { width:100%; min-width:0; height:100%; text-align:left; color:var(--text); cursor:pointer; background:transparent; border-block:0; border-inline-end:0; }
-.directory-entry:hover { background:var(--bg-hover); }
+.machine-row { width:100%; min-width:0; height:100%; align-content:center; text-align:left; color:var(--text); cursor:pointer; background:transparent; border-block:0; border-inline-end:0; }
+@media (hover:hover) { .directory-entry:hover { background:var(--bg-hover); } }
 .directory-entry:has(.machine-row[aria-pressed=true]) { background:var(--accent-soft); }
 .machine-row[aria-pressed=true] { border-inline-start-color:var(--accent); }
 .machine-row[aria-pressed=true] .machine-name { color:var(--accent); }
@@ -1006,11 +1040,15 @@ i.online { background:var(--success); } i.offline { background:var(--danger); }
 .row-shortcuts .link-btn.is-ai:hover { background:var(--accent); border-color:var(--accent); color:var(--inverse-fg); }
 .row-shortcuts .link-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .machine-primary { display:flex; align-items:center; gap:9px; min-width:0; }
-.machine-ico { flex:none; width:28px; height:28px; border-radius:7px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); }
+.machine-ico { flex:none; width:20px; height:20px; display:grid; place-items:center; color:var(--text-muted); }
+.machine-primary .environment { flex:none; max-width:34%; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; line-height:1.4; }
 .machine-name { font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.machine-addr { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--text-muted); }
-.machine-addr { font-family:var(--font-mono); font-size:12.5px; }
-.machine-state { display:flex; justify-content:flex-start; align-items:center; gap:5px; font-size:12.5px; color:var(--text-muted); }
+.machine-addr { grid-column:1; grid-row:2; padding-left:29px; display:flex; min-width:0; white-space:nowrap; font:12px/1.45 var(--font-mono); color:var(--text-muted); }
+.machine-addr span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.machine-addr span:last-child { flex:none; }
+.machine-state { grid-row:1/3; grid-column:2; display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--text-muted); white-space:nowrap; }
+.machine-state:has(i.online) { color:var(--success); }
+.machine-state:has(i.offline) { color:var(--danger); }
 code { font-family:var(--font-mono); }
 
 /* 选中主机的操作、SSH 信息和档案。 */
@@ -1019,7 +1057,9 @@ code { font-family:var(--font-mono); }
 .host-detail-link { color:inherit; text-decoration:none; overflow-wrap:anywhere; }
 .host-detail-link:hover,.host-detail-link:focus-visible { color:var(--accent); text-decoration:underline; }
 .asset-head h2 { font-size:20px; font-weight:700; line-height:1.25; }
-.asset-address { grid-column:1/-1; font-size:13px; color:var(--text-muted); overflow-wrap:anywhere; }
+.asset-address { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:3px 12px; font-size:13px; color:var(--text-muted); overflow-wrap:anywhere; }
+.asset-address code,.asset-title-row>* { max-width:100%; overflow-wrap:anywhere; }
+.asset-title-row :is(.environment,.asset-pill) { white-space:normal; }
 .asset-pill { padding:2px 8px; border-radius:999px; background:var(--bg-subtle); border:1px solid var(--border); font-size:12px; color:var(--text-muted); }
 .environment { font-family:var(--font-mono); background:var(--bg-subtle); border:1px solid var(--border); padding:1px 7px; border-radius:4px; font-size:11.5px; color:var(--text-muted); }
 .asset-actions { grid-column:1/-1; gap:6px; }
@@ -1056,33 +1096,66 @@ code { font-family:var(--font-mono); }
 .spec-row :deep(.el-input-number) { width:92px; }
 .spec-unit { color:var(--text-muted); margin-right:4px; }
 
-@container host-list (min-width: 721px) and (max-width: 980px) {
+@container host-list (max-width: 1040px) {
   .machine-ico { display:none; }
+  .machine-addr { padding-left:0; }
   .machine-primary { gap:5px; }
   .dir-head,.directory-entry { grid-template-columns:minmax(0,1fr) 136px; }
-  .dir-fields,.machine-row { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 70px; gap:8px; padding:0 8px 0 10px; }
+  .dir-fields,.machine-row { gap:3px 8px; padding:0 8px 0 10px; }
   .dir-head > span { padding-inline-end:12px; }
   .row-shortcuts { gap:4px; padding-inline:2px 10px; }
   .row-shortcuts .link-btn { padding:0 7px; }
 }
-@container host-list (max-width: 720px) {
+@container host-list (max-width: 900px) {
   .asset-workspace { grid-template-columns:minmax(0,1fr); }
   .asset-detail { position:static; min-height:0; }
   .directory { max-height:320px; }
+  .wall-link span { display:none; }
+  .host-workspace :deep(.resource-actions .wall-link) { width:36px; padding-inline:0; justify-content:center; }
 }
-@container host-list (max-width: 480px) {
+@container host-list (max-width: 680px) {
+  .host-context { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
+  .host-workspace .host-context :deep(.p-tabs) { border-bottom:1px solid var(--border); }
+  .host-context :deep(.resource-scope span) { margin-left:auto; }
+  .host-workspace :deep(.resource-heading .resource-head-row) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; }
+  .host-workspace :deep(.resource-heading .resource-head-row .resource-actions) { display:contents; }
+  .host-workspace :deep(.resource-identity) { grid-area:1/1; }
+  .host-workspace :deep(.resource-actions .sk-btn.sk-btn-primary) { grid-area:1/2; min-height:42px; width:auto; padding:0 12px; }
+  .host-views { grid-column:1/3;grid-row:2; margin:0 98px 0 0; }
+  .host-views button { flex:1; min-width:0; height:37px; padding:0 4px; }
+  .host-workspace :deep(.resource-heading .resource-actions .sk-btn:not(.sk-btn-primary)) { grid-area:2/2; width:42px;min-height:42px;padding:0;justify-self:end; }
+  .wall-link { margin-right:49px; }
+  .row-shortcuts .link-btn { min-height:40px; }
+}
+@container host-list (max-width: 500px) {
   .inventory-bar,.asset-head,.asset-sections { padding:12px; }
+  .asset-head {grid-template-columns:minmax(0,1fr);}
+  .filter-states { width:100%; justify-content:space-between; gap:1px; }
+  .filter-states button { font-size:12px; gap:3px; padding:0 4px; min-height:36px; }
+  .filter-states i {display:none}
+  .asset-actions .sk-btn { min-height:40px; }
+  .inventory-bar .filter-tools input {flex:1 0 100%;font-size:16px;height:42px}
+  .inventory-bar .filter-tools select {height:40px; max-width:none}
   .dir-head { display:none; }
-  .directory { --host-row-height:68px; }
-  .directory-entry { grid-template-columns:minmax(0,1fr) auto; }
+  .directory { --host-row-height:70px; }
+  .directory-entry { grid-template-columns:minmax(0,1fr) 91px; }
   .machine-row { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; align-content:center; gap:3px 6px; padding:0 6px 0 10px; }
   .machine-addr { grid-column:1/-1; grid-row:2; }
   .machine-state { grid-column:2; grid-row:1; }
-  .row-shortcuts { gap:4px; padding-inline:4px 10px; }
-  .row-shortcuts .link-btn { height:26px; padding:0 7px; font-size:var(--fs-2xs); }
+  .machine-primary .environment { display:none; }
+  .row-shortcuts { gap:2px; padding-inline:0 6px; }
+  .row-shortcuts .link-btn { width:40px; padding:0; font-size:12px; }
+  .row-shortcuts .link-btn.is-ai { width:42px; }
+  .row-shortcuts .link-btn.is-ai span {display:none}
   .filter-tools { width:100%; }
   .filter-tools input,.filter-tools select { flex:1 1 130px; width:100%; max-width:100%; }
   .asset-management { flex-wrap:wrap; }
+}
+@container host-list (max-width: 334px) {
+  .host-views button .rz-i {display:none}
+  .host-context :deep(.resource-scope button) {padding-inline:6px}
+  .host-context :deep(.resource-scope span) {font-size:11px}
+  .filter-states button {padding-inline:2px}
 }
 
 </style>

@@ -173,6 +173,68 @@ describe('告警中心 · 统计错误与筛选名称', () => {
     }
   }
 
+  it('未恢复合计包含已确认，不重复累加高优先级，筛选后可回到默认队列', async () => {
+    mocks.alertStats.mockResolvedValue({ code: 0, data: { open: 8, critical: 3, ack: 3, resolvedToday: 14, matched: 8 } })
+    mocks.listAlerts.mockResolvedValue({ code: 0, data: [alertRow()] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.unresolved').text()).toBe('未恢复 11')
+    expect(wrapper.get('.match-count').text()).toBe('8 条')
+    await wrapper.get('.tone-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.tone-danger').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.unresolved').exists()).toBe(false)
+    await wrapper.get('.reset-query').trigger('click')
+    await flushPromises()
+    expect(mocks.listAlerts).toHaveBeenLastCalledWith({status:'open',level:undefined,page:0,limit:50})
+    expect(wrapper.get('.tone-primary').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('切换详情和返回队列时保留当前告警，记录移出筛选后回到队列', async () => {
+    const row = { ...alertRow(), canOperate: true }
+    mocks.listAlerts.mockResolvedValue({ code: 0, data: [row, { ...row, id: 2, ruleName: '磁盘告警' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('.queue-row')[1]!.trigger('click')
+    expect(wrapper.find('.reading-case').exists()).toBe(true)
+    await wrapper.get('.queue-back').trigger('click')
+    expect(wrapper.find('.reading-case').exists()).toBe(false)
+    expect(wrapper.get('.queue-row[aria-pressed=true] .row-title').text()).toBe('磁盘告警')
+    await wrapper.findAll('.queue-row')[1]!.trigger('click')
+    mocks.resolveAlert.mockResolvedValue({code:0})
+    mocks.listAlerts.mockResolvedValue({code:0,data:[row]})
+    await wrapper.findAll('.case-actions button').find(b=>b.text()==='标记恢复')!.trigger('click')
+    await flushPromises()
+    expect(mocks.resolveAlert).toHaveBeenCalledExactlyOnceWith(2)
+    expect(wrapper.find('.reading-case').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['cpu',93.6,85,'高于阈值 8.6 个百分点'],
+    ['mem',0,2,'低于阈值 2 个百分点'],
+    ['load1',3.5,3.5,'等于阈值'],
+    ['ssh_failures',5,3,'高于阈值 2 次'],
+  ] as const)('按指标展示阈值差异 %s',async (metric,value,threshold,expected)=>{
+    mocks.listAlerts.mockResolvedValue({code:0,data:[{...alertRow(),metric,value,threshold,canOperate:false}]})
+    const wrapper=mountPage()
+    await flushPromises()
+    expect(wrapper.get('.difference').text()).toBe(expected)
+    expect(wrapper.find('.case-actions').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('未知触发值不显示差值或虚构读数', async () => {
+    mocks.listAlerts.mockResolvedValue({code:0,data:[{...alertRow(),value:null}]})
+    const wrapper=mountPage()
+    await flushPromises()
+    expect(wrapper.get('.reading strong').text()).toBe('—')
+    expect(wrapper.find('.difference').exists()).toBe(false)
+    expect(wrapper.find('.scale').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('管理员看到主机名但不生成会被路由拒绝的主机详情死链', async () => {
     mocks.getMe.mockResolvedValue({ code: 0, data: { admin: true } })
     mocks.listAlerts.mockResolvedValue({ code: 0, data: [alertRow()] })

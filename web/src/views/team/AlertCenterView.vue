@@ -31,7 +31,7 @@ import PanelPager from '@/components/panel/PanelPager.vue'
 import TeamAlertClaim from '@/components/team/TeamAlertClaim.vue'
 import AlertCase from '@/components/AlertCase.vue'
 import AlertPushSettings from '@/components/AlertPushSettings.vue'
-import { PRIORITIES, priorityOf, priorityText, type AlertPriority } from '@/utils/alertPriority'
+import { PRIORITIES, priorityOf, priorityText } from '@/utils/alertPriority'
 import ModuleTabs from '@/components/panel/ModuleTabs.vue'
 import ResourceHeading from '@/components/panel/ResourceHeading.vue'
 import type { ModuleTab } from '@/components/panel/moduleTab'
@@ -73,6 +73,10 @@ const alerts = ref<AlertItem[]>([])
 const selectedId = ref<number | null>(null)
 const selected = computed(() => alerts.value.find(row => row.id === selectedId.value) ?? alerts.value[0])
 const caseRegion = ref<HTMLElement | null>(null)
+const queueRegion = ref<HTMLElement | null>(null)
+const workspace = ref<HTMLElement | null>(null)
+const readingCase = ref(false)
+let previousScroll = 0
 const hostGroups = computed(() => {
   const groups = new Map<number, AlertItem[]>()
   for (const row of alerts.value) {
@@ -83,13 +87,28 @@ const hostGroups = computed(() => {
   return Array.from(groups, ([id, rows]) => ({ id, name: rows[0].hostName || `主机 #${id}`, rows }))
 })
 async function selectAlert(id: number) {
+  previousScroll = workspace.value?.scrollTop ?? 0
   selectedId.value = id
+  readingCase.value = true
   await nextTick()
   caseRegion.value?.focus({ preventScroll: true })
-  if (caseRegion.value && caseRegion.value.getBoundingClientRect().top >= window.innerHeight * 0.7) {
-    caseRegion.value.scrollIntoView({ block: 'start' })
+  const detail = caseRegion.value
+  if (detail && (detail.getBoundingClientRect().top < (workspace.value?.getBoundingClientRect().top ?? 0) || detail.getBoundingClientRect().top >= window.innerHeight * 0.7)) {
+    detail.scrollIntoView?.({ block: 'start' })
   }
 }
+async function returnToQueue() {
+  const mobile = queueRegion.value?.offsetHeight === 0
+  readingCase.value = false
+  await nextTick()
+  if (!queueRegion.value) return
+  if (mobile && workspace.value) workspace.value.scrollTop = previousScroll
+  queueRegion.value.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
+}
+watch(tab, () => { readingCase.value = false })
+watch(alerts, rows => {
+  if (!rows.some(row => row.id === selectedId.value)) readingCase.value = false
+})
 const rules = ref<AlertRule[]>([])
 const statusFilter = ref('open')
 const levelFilter = ref('')
@@ -554,12 +573,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="sk-page alert-workspace" :aria-busy="loading">
+  <div ref="workspace" class="sk-page alert-workspace alert-center" :aria-busy="loading">
     <RefreshProgress :pending="loading && (alerts.length > 0 || tab !== 'alerts')" />
     <ResourceHeading title="告警中心">
-      <template #meta>{{ tab === 'alerts' ? '待处理和已确认的告警均计入未恢复告警' : tab === 'rules' ? '设置触发条件、告警等级和适用主机' : '设置推送渠道并查看发送记录' }}</template>
+      <template #badge>
+        <span v-if="tab === 'alerts' && stats && !levelFilter" class="unresolved" title="待处理和已确认的告警均计入未恢复告警">未恢复 {{ stats.open + stats.ack }}</span>
+      </template>
       <template #actions>
-        <button v-if="tab !== 'push'" class="sk-btn" @click="refresh">刷新</button>
+        <button v-if="tab !== 'push'" class="sk-btn alert-refresh" :disabled="loading" @click="refresh"><RIcon name="refresh-cw" :size="15" />刷新</button>
       </template>
       <template #tabs>
         <ModuleTabs v-model="tab" :tabs="tabs" aria-label="告警视图" />
@@ -571,26 +592,22 @@ onMounted(async () => {
         <div v-if="statsError" class="state state--error" role="alert">
           {{ statsError }} <button class="sk-btn" @click="loadStats">重试</button>
         </div>
-        <section v-else class="triage-summary" aria-label="告警中心概览">
-          <div class="summary-title">
-            <h2>告警态势</h2>
-            <span>{{ levelFilter === 'critical' ? 'P0 / P1' : levelFilter ? levelFilter + ' · ' + PRIORITIES[levelFilter as AlertPriority] : '全部等级' }}</span>
-          </div>
-          <button class="summary-item tone-primary" :class="{ 'is-active': statusFilter === 'open' && !levelFilter }" @click="quickFilter('open', levelFilter)">
+        <section v-else class="alert-totals" aria-label="告警中心概览">
+          <button class="summary-item tone-primary" :aria-pressed="statusFilter === 'open' && levelFilter !== 'critical'" @click="quickFilter('open', levelFilter)">
             <i class="alert-symbol"><RIcon name="bell-ring" :size="19"/></i><span>待处理</span><strong>{{ stats?.open ?? '—' }}</strong>
           </button>
-          <button class="summary-item tone-danger" :class="{ urgent: stats && stats.critical > 0, 'is-active': statusFilter === 'open' && levelFilter === 'critical' }" :disabled="['P2','P3'].includes(levelFilter)" @click="quickFilter('open', ['P0','P1'].includes(levelFilter) ? levelFilter : 'critical')">
-            <i class="alert-symbol"><RIcon name="triangle-alert" :size="19"/></i><span>高优先级 · P0 / P1</span><strong>{{ stats?.critical ?? '—' }}</strong>
+          <button class="summary-item tone-danger" :aria-pressed="statusFilter === 'open' && levelFilter === 'critical'" title="待处理的 P0 和 P1 告警" :disabled="['P2','P3'].includes(levelFilter)" @click="quickFilter('open', ['P0','P1'].includes(levelFilter) ? levelFilter : 'critical')">
+            <i class="alert-symbol"><RIcon name="triangle-alert" :size="19"/></i><span>高优先级<small> P0 / P1</small></span><strong>{{ stats?.critical ?? '—' }}</strong>
           </button>
-          <button class="summary-item tone-ack" :class="{ 'is-active': statusFilter === 'ack' }" @click="quickFilter('ack', levelFilter)">
+          <button class="summary-item tone-ack" :aria-pressed="statusFilter === 'ack'" @click="quickFilter('ack', levelFilter)">
             <i class="alert-symbol"><RIcon name="circle-check" :size="19"/></i><span>已确认</span><strong>{{ stats?.ack ?? '—' }}</strong>
           </button>
-          <div class="summary-item tone-success"><i class="alert-symbol"><RIcon name="activity" :size="19"/></i><span>近 24 小时恢复</span><strong>{{ stats?.resolvedToday ?? '—' }}</strong></div>
+          <div class="summary-item tone-success"><i class="alert-symbol"><RIcon name="activity" :size="19"/></i><span>24h 恢复</span><strong>{{ stats?.resolvedToday ?? '—' }}</strong></div>
         </section>
 
-        <section class="queue-panel" aria-label="告警队列">
+        <section class="queue-panel alert-inbox" :class="{ 'reading-case': readingCase && selected }" aria-label="告警队列">
           <header class="queue-header">
-            <h2>告警队列</h2>
+            <h2>告警队列 <span v-if="stats && !alertsError" class="match-count" role="status">{{ stats.matched }} 条</span></h2>
             <div class="queue-filters">
               <select v-model="statusFilter" aria-label="按状态筛选告警" @change="onFilterChange">
                 <option value="open">待处理</option><option value="ack">已确认</option>
@@ -599,26 +616,31 @@ onMounted(async () => {
               <select v-model="levelFilter" aria-label="按级别筛选告警" @change="onFilterChange">
                 <option value="">全部等级</option><option value="critical">P0 / P1</option><option v-for="(name,key) in PRIORITIES" :key="key" :value="key">{{ key }} · {{ name }}</option>
               </select>
+              <button v-if="levelFilter || statusFilter !== 'open'" class="reset-query" type="button" title="恢复待处理、全部等级" @click="quickFilter('open', '')"><RIcon name="rotate-ccw" :size="14"/>重置</button>
             </div>
           </header>
           <div v-if="alertsError" class="state state--error" role="alert">{{ alertsError }} <button class="sk-btn" @click="loadAlerts()">重试</button></div>
           <div v-else-if="alerts.length" class="triage-body">
-            <nav class="host-queue" :aria-label="'第 ' + (alertPage + 1) + ' 页，按主机分组'">
+            <nav ref="queueRegion" class="host-queue" :aria-label="'第 ' + (alertPage + 1) + ' 页，按主机分组'">
               <section v-for="group in hostGroups" :key="group.id" class="host-group">
-                <h3>{{ group.name }} <small>{{ group.rows.length }} 条</small></h3>
+                <h3><RIcon name="server" :size="15" /><span>{{ group.name }}</span><small>{{ group.rows.length }} 条</small></h3>
                 <button v-for="row in group.rows" :key="row.id" class="queue-row"
-                  :aria-pressed="selected?.id === row.id" @click="selectAlert(row.id)">
-                  <span class="row-title">{{ row.ruleName || METRIC_LABELS[row.metric] || row.metric }}</span>
+                  :aria-pressed="selected?.id === row.id" aria-controls="alert-case" @click="selectAlert(row.id)">
                   <span class="level" :class="priorityOf(row)">{{ priorityText(row) }}</span>
-                  <span class="row-meta"><b class="rz-event-value" v-if="row.value != null">{{String(row.metric)==='ssh_failures'?Math.round(row.value)+' 次':row.value.toFixed(1)+(row.metric==='load1'?'':'%')}}　</b>{{ timeText(row.lastAt) }} · {{ row.fireCount }} 次触发<template v-if="!statusFilter"> · {{ statusText(row.status) }}</template></span>
+                  <span class="row-title">{{ row.ruleName || METRIC_LABELS[row.metric] || row.metric }}</span>
+                  <b class="row-value" v-if="row.value != null">{{ String(row.metric)==='ssh_failures' ? Math.round(row.value)+' 次' : row.value.toFixed(1)+(row.metric==='load1'?'':'%') }}</b>
+                  <span class="row-meta"><time :datetime="row.lastAt">{{ timeText(row.lastAt) }}</time> · {{ row.fireCount }} 次触发<template v-if="!statusFilter"> · {{ statusText(row.status) }}</template></span>
+                  <RIcon class="row-arrow" name="chevron-right" :size="16"/>
                 </button>
               </section>
             </nav>
-            <div v-if="selected" ref="caseRegion" class="case-panel" role="region" aria-label="告警详情" tabindex="-1">
-              <TeamAlertClaim v-if="!personal && selected.teamId" :key="selected.id" :alert="selected" />
+            <div v-if="selected" id="alert-case" ref="caseRegion" class="case-panel" role="region" aria-label="告警详情" tabindex="-1" @keydown.esc="returnToQueue">
+              <button type="button" class="queue-back" @click="returnToQueue"><RIcon name="chevron-left" :size="16"/>返回告警队列</button>
               <AlertCase :alert="selected" :metric="METRIC_LABELS[selected.metric] || selected.metric" :status="statusText(selected.status)"
                 :admin="isAdmin" :diagnosing="startingDiagnoses.has(selected.id)" :updating="updatingAlerts.has(selected.id)"
-                @update="updateStatus" @diagnose="onDiagnose" />
+                @update="updateStatus" @diagnose="onDiagnose">
+                <TeamAlertClaim v-if="!personal && selected.teamId" :key="selected.id" :alert="selected" />
+              </AlertCase>
             </div>
           </div>
           <PanelState v-else-if="alertsPending || loading" kind="loading" title="正在读取告警…" />
@@ -628,14 +650,14 @@ onMounted(async () => {
             <button v-if="statusFilter || levelFilter" class="sk-btn sk-btn-primary" @click="quickFilter('', '')">查看全部告警<RIcon name="arrow-right" :size="16"/></button>
             <button v-else-if="canManageRules" class="sk-btn sk-btn-primary" @click="tab = 'rules'">查看告警规则<RIcon name="arrow-right" :size="16"/></button>
           </EmptyState>
-          <PanelPager v-if="stats && !alertsError" :page="alertPage" :page-size="ALERT_PAGE_SIZE" :total="stats.matched" @update:page="goAlertPage" />
+          <PanelPager v-if="stats && !alertsError" :page="alertPage" :page-size="ALERT_PAGE_SIZE" :total="stats.matched" :pager-count="5" @update:page="goAlertPage" />
         </section>
       </template>
 
       <AlertPushSettings v-else-if="tab === 'push'" />
       <section v-else class="queue-panel rule-list" aria-label="告警规则">
         <header class="queue-header">
-          <h2>规则清单</h2>
+          <h2>规则清单 <span v-if="!loading && !rulesError" class="match-count">{{ rules.length }} 条</span></h2>
           <div class="rule-head-actions">
             <button type="button" class="sk-btn sk-btn-ai" @click="askAiReviewRules">AI 评估规则覆盖</button>
             <button class="sk-btn sk-btn-primary" @click="openCreateRule">新增规则</button>
@@ -646,7 +668,7 @@ onMounted(async () => {
           <li v-for="rule in rules" :key="rule.id">
             <div class="rule-name"><b>{{ rule.name }}</b><span class="level" :class="priorityOf(rule)">{{ priorityText(rule) }}</span></div>
             <div class="rule-expression">{{ ruleCondition(rule) }}</div>
-            <span class="rule-scope">{{ scopeText(rule) }} · {{ rule.enabled ? '已启用' : '已停用' }}</span>
+            <span class="rule-scope"><span class="rule-status" :class="{ enabled: rule.enabled }">{{ rule.enabled ? '已启用' : '已停用' }}</span>{{ scopeText(rule) }}</span>
             <div class="rule-actions">
               <button type="button" class="link-btn link-btn-ai" @click="askAiEvaluateRule(rule)">AI 评估</button>
               <template v-if="rule.editable !== false"><button class="link-btn" @click="openEditRule(rule)">编辑</button><button class="link-btn danger" @click="onDeleteRule(rule)">删除</button></template>
@@ -792,47 +814,168 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.alert-workspace { container: alert-space / inline-size; display: block; }
-.alert-workspace > * + * { margin-top: 10px; }
-.alert-workspace > .sk-body { gap: 10px; }
-.triage-summary, .queue-panel { border: 1px solid var(--card-border); border-radius: var(--r-md); background: var(--bg-card); box-shadow: var(--shadow-card); overflow: hidden; }
-.triage-summary { display: grid; grid-template-columns: minmax(120px, 1.1fr) repeat(4, minmax(0,1fr)); align-items: stretch; }
-.summary-title, .summary-item { align-content: center; display: grid; gap: 6px; padding: 16px 20px; }
-.summary-title { border-inline-start: 3px solid var(--accent); background: var(--bg-subtle); }
-.summary-title h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
-.summary-title span, .summary-item span, .row-meta, .rule-scope, .rule-actions span { color: var(--text-muted); font-size: var(--fs-sm); }
-.summary-item { position: relative; color: var(--text); font: inherit; text-align: start; background: transparent; border: 0; border-left: 1px solid var(--border); transition: background-color 150ms ease, box-shadow 150ms ease; }
-.summary-item > span { display: inline-flex; align-items: center; gap: 6px; }
-.sum-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--accent); }
-.summary-item.tone-danger .sum-dot { background: var(--danger); }
-.summary-item.tone-ack .sum-dot { background: var(--text-muted); }
-.summary-item.tone-success .sum-dot { background: var(--success); }
-.summary-item.is-active { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
-button.summary-item { cursor: pointer; }
-button.summary-item:hover:not(:disabled) { background: var(--bg-hover); }
-button.summary-item:disabled { cursor: default; }
-.summary-item strong { font: 600 26px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; }
-.urgent strong { color: var(--danger-text); }
-.queue-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
-.queue-header h2 { position: relative; padding-left: 12px; font-size: 16px; font-weight: 500; margin: 0; color: var(--text); }
-.queue-header h2::before { content: ''; position: absolute; left: 0; top: 50%; width: 4px; height: 14px; margin-top: -7px; border-radius: 10px; background: var(--accent); }
-.queue-filters, .rule-actions, .rule-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.queue-filters select { min-width: 96px; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--bg-input); color: var(--text); font: inherit; padding-inline: 8px; }
-.triage-body { display: grid; grid-template-columns: minmax(220px, .82fr) minmax(0, 1.4fr); }
-.host-queue { max-height: min(68vh, 720px); overflow: auto; padding: 4px 12px 12px; border-inline-end: 1px solid var(--card-border); }
-.host-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 16px 8px 6px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.host-group small { font-size: 12px; font-weight: 400; color: var(--text-muted); }
-.queue-row { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; align-items: baseline; padding: 11px 12px; border: 1px solid transparent; border-radius: var(--r-sm); font: inherit; background: transparent; color: var(--text); cursor: pointer; text-align: start; }
-.queue-row:hover { background: var(--bg-hover); }
-.queue-row[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-border); }
-.row-title { font-weight: 550; overflow-wrap: anywhere; }
-.row-meta { grid-column: 1 / -1; }
-.level { white-space: nowrap; font-size: 12px; color: var(--warn-text); }
-.level::before { content: ''; display: inline-block; vertical-align: middle; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--warn); }
-.level.P3 { color:var(--text-muted); } .level.P3::before { background:var(--text-muted); }
-.level.P0,.level.P1 { color: var(--danger-text); } .level.P0::before,.level.P1::before { background: var(--danger); }
-.case-panel { min-width: 0; scroll-margin-top: 12px; }
-.case-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.alert-workspace.alert-center {container:alert-space / inline-size;display:block;font-variant-numeric:tabular-nums}
+.alert-workspace.alert-center > .sk-body {gap:14px;margin-top:14px}
+.alert-center .unresolved,.match-count {
+  display:inline-flex;align-items:center;background:var(--accent-soft);color:var(--accent);
+  font:550 12.5px/1.65 var(--font-sans);padding:1px 8px;border-radius:7px;white-space:nowrap;
+}
+.alert-center .alert-refresh,.alert-center .reset-query,.alert-center .queue-back {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.alert-center .alert-refresh {min-width:80px}
+.alert-center .reset-query,.alert-center .queue-back {
+  border:0;padding:0 5px;min-height:36px;color:var(--accent);
+  background:transparent;cursor:pointer;font:500 13px var(--font-sans);white-space:nowrap;
+}
+.alert-center .queue-back {display:none}
+.alert-center .alert-totals,.alert-center .queue-panel {
+  min-width:0;border:1px solid var(--border);border-radius:var(--shell-radius,16px);
+  background:var(--bg-card);box-shadow:var(--shadow-card);overflow:hidden;
+}
+.alert-totals {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px}
+.alert-center .alert-totals .summary-item {
+  --tone:var(--accent);
+  display:flex;align-items:center;gap:10px;min-width:0;padding:10px 16px;min-height:59px;
+  border:1px solid transparent;border-radius:10px;color:var(--text);font:inherit;background:transparent;
+}
+.alert-center .alert-totals .tone-danger {--tone:var(--danger)}
+.alert-center .alert-totals .tone-ack {--tone:var(--disk-tone)}
+.alert-center .alert-totals .tone-success {--tone:var(--success)}
+.alert-center .alert-totals button {cursor:pointer}
+.alert-center .alert-totals button:disabled {cursor:default;opacity:.58}
+.alert-center .alert-totals button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--tone) 8%,var(--bg-card));
+  border-color:color-mix(in srgb,var(--tone) 37%,var(--bg-card));
+}
+.alert-totals .alert-symbol {flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--bg-card))}
+.alert-totals .summary-item span {font:550 14px/1.5 var(--font-sans);color:var(--text-muted);white-space:nowrap}
+.alert-totals .summary-item small {font-size:12px}
+.alert-center .alert-totals .summary-item strong {margin-left:auto;font:640 25px/1.2 var(--font-sans);letter-spacing:0;color:var(--text);overflow-wrap:anywhere}
+.alert-center .alert-totals .tone-danger strong {color:var(--danger)}
+.alert-center .queue-panel .queue-header {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 18px;border-bottom:1px solid var(--border);
+}
+.queue-panel .queue-header h2 {display:flex;align-items:center;gap:9px;margin:0;font-size:16px;font-weight:630;color:var(--text)}
+.queue-header .match-count {background:var(--bg-inset);color:var(--text-muted)}
+.queue-filters,.rule-actions,.rule-name {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.queue-filters select {
+  min-width:116px;height:36px;padding:0 10px;
+  border:1px solid var(--border-strong);border-radius:9px;background:var(--bg-input);
+  color:var(--text);font:500 13px var(--font-sans);cursor:pointer;
+}
+.triage-body {display:grid;grid-template-columns:minmax(336px, .8fr) minmax(0,1.2fr)}
+.alert-center .triage-body .host-queue {
+  min-width:0;max-height:clamp(448px,calc(100dvh - 365px),760px);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding:12px;
+  background:var(--bg-subtle);padding:0 12px 12px;border-inline-end:1px solid var(--border);
+}
+.alert-center .host-group h3 {
+  display:flex;align-items:center;gap:7px;
+  padding:10px 6px 6px;margin:0;line-height:1.45;font-size:13px;
+}
+.host-group h3 .rz-i {color:var(--text-muted)}
+.host-group h3 span {min-width:0;overflow-wrap:anywhere}
+.host-group h3 small {margin-left:auto;white-space:nowrap;font:500 12px var(--font-sans);color:var(--text-muted)}
+.alert-center .host-queue .host-group .queue-row {
+  width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto 15px;
+  align-items:center;gap:4px 9px;margin:0 0 5px;padding:9px 10px;min-height:60px;
+  border:1px solid var(--border);border-radius:10px;cursor:pointer;
+  text-align:left;background:var(--bg-card);color:var(--text);font:inherit;
+}
+.alert-center .host-queue .host-group .queue-row[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent)}
+.alert-center .host-queue .queue-row .row-title {font:600 14px/1.45 var(--font-sans);overflow-wrap:anywhere;min-width:0}
+.alert-center .queue-row .row-meta {grid-column:2/4;color:var(--text-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.row-value {grid-area:1/3;font-weight:620;text-align:right;max-width:10ch;overflow-wrap:anywhere}
+.row-arrow {grid-area:1/4/3/5;color:var(--text-muted)}
+.queue-row[aria-pressed=true] .row-arrow {color:var(--accent)}
+.alert-center .level {
+  white-space:nowrap;font:600 12px/1.6 var(--font-sans);padding:2px 7px;
+  border-radius:6px;color:var(--warn-text);background:var(--warn-soft);
+}
+.alert-center .level.P0 {color:var(--bg-card);background:var(--danger)}
+.alert-center .level.P1 {color:var(--danger);background:var(--danger-soft)}
+.alert-center .level.P3 {color:var(--text-muted);background:var(--bg-inset)}
+.alert-center .case-panel {min-width:0;scroll-margin:12px}
+.alert-center .case-panel:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.alert-center .case-panel :deep(.claim-box) {
+  background:var(--bg-subtle);border-color:var(--border);color:var(--text-muted);
+  margin:14px 0 0;padding:9px 12px;gap:6px 10px;line-height:1.5;
+}
+.alert-center .case-panel :deep(.claim-box .sk-btn) {
+  min-height:32px;font-size:13px;background:var(--bg-card);color:var(--accent);
+  border:1px solid var(--accent-border);box-shadow:none;
+}
+.alert-center button:focus-visible,.alert-center select:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.alert-center .rule-name,.rule-scope,.rule-expression {min-width:0;overflow-wrap:anywhere}
+.alert-center .rule-name b {font-weight:600;line-height:1.5}
+.rule-scope {display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;color:var(--text-muted);font-size:13px}
+.rule-status {font:550 12px/1.55 var(--font-sans);padding:2px 7px;border-radius:6px;background:var(--bg-inset)}
+.rule-status.enabled {background:var(--success-soft);color:var(--success)}
+.rule-actions span {color:var(--text-muted);font-size:13px}
+.alert-center :deep(.push-settings) {align-items:start;gap:15px}
+.alert-center :deep(.push-settings > section) {border-radius:var(--shell-radius,14px)}
+.alert-center :deep(.push-settings nav) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.alert-center :deep(.push-settings nav button) {border-radius:9px;text-align:left;min-height:42px;line-height:1.5}
+.alert-center :deep(.push-settings nav button small) {display:inline-block}
+.alert-center :deep(.push-settings .recipients label) {min-height:33px}
+.alert-center :deep(.push-settings .receipt-panel article) {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px}
+.alert-center :deep(.receipt-panel article div:last-of-type) {text-align:right}
+.alert-center :deep(.push-settings input[type=checkbox]) {height:16px;width:16px}
+@container alert-space (min-width:960px) {
+  .alert-center :deep(.push-settings) {grid-template-columns:minmax(0,1.4fr) minmax(370px,1fr)}
+  .alert-center :deep(.push-settings > :only-child) {grid-column:1/-1}
+}
+@media(hover:hover){
+  .alert-center .alert-totals button:enabled:hover,.alert-center .host-queue .host-group .queue-row:hover {border-color:var(--accent);background:var(--bg-hover)}
+}
+@container alert-space (max-width:1030px) {
+  .alert-center .alert-totals .summary-item {padding:8px 11px;gap:7px}
+  .alert-totals .summary-item small {display:none}
+  .alert-center .alert-totals .summary-item strong {font-size:22px}
+}
+@container alert-space (max-width:760px) {
+  .alert-workspace.alert-center :deep(.resource-heading .resource-head-row) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .alert-workspace.alert-center :deep(.resource-actions) {width:auto;justify-self:end}
+  .alert-workspace.alert-center .alert-refresh {min-height:40px;min-width:70px;padding-inline:9px}
+  .alert-center .alert-totals {gap:1px;padding:4px}
+  .alert-center .alert-totals .summary-item {padding:7px 2px;flex-direction:column;gap:3px;justify-content:center;min-height:64px}
+  .alert-totals .summary-item span {font-size:12px}
+  .alert-totals .alert-symbol {display:none}
+  .alert-center .alert-totals .summary-item strong {margin:0;font-size:21px}
+  .alert-center .queue-panel .queue-header {padding:11px 13px;gap:7px 10px}
+  .alert-center .triage-body {grid-template-columns:minmax(0,1fr)}
+  .alert-center .triage-body .host-queue {max-height:none;overflow:visible;border-inline-end:0;padding:0 9px 10px}
+  .alert-inbox:not(.reading-case) .case-panel,.alert-center .queue-panel.reading-case .queue-header,
+  .reading-case .host-queue,.reading-case :deep(.p-pager) {display:none}
+  .alert-center .queue-back {display:inline-flex;margin:3px 9px;min-height:40px}
+  .queue-filters {gap:6px}
+  .queue-filters select {height:40px;padding-inline:7px;min-width:0}
+  .alert-center .queue-panel :deep(.p-pager) {flex-wrap:wrap}
+  .alert-center .rule-list li {display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px}
+  .rule-list .rule-name {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .rule-list .rule-actions button {min-height:37px}
+  .rule-list .rule-scope {font-size:12px}
+  .alert-center .rule-head-actions {gap:6px}
+  .alert-center .rule-head-actions .sk-btn {min-height:40px;padding-inline:9px}
+}
+@container alert-space (max-width:500px) {
+  .alert-center .alert-inbox .queue-filters {width:100%;flex-wrap:nowrap}
+  .queue-filters select {flex:1;max-width:100%;font-size:14px}
+  .alert-center .host-queue .host-group .queue-row {gap:4px 6px;padding:9px;grid-template-columns:auto minmax(0,1fr) auto 14px}
+  .alert-center :deep(.push-settings .receipt-panel article) {grid-template-columns:minmax(0,1fr)}
+  .alert-center :deep(.receipt-panel article div:last-of-type) {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;text-align:left}
+  .alert-center :deep(.push-settings nav button) {font-size:13px}
+}
+@container alert-space (max-width:345px) {
+  .alert-center .unresolved {display:none}
+  .alert-center .host-queue .host-group .queue-row {grid-template-columns:auto minmax(0,1fr) auto}
+  .queue-row .row-arrow {display:none}
+  .queue-row .row-meta {grid-column:1/-1}
+  .alert-center .queue-row .level {padding-inline:5px}
+}
+
 .queue-empty { display: grid; justify-items: center; text-align: center; gap: 8px; margin: 0; padding: 48px 24px; color: var(--text-muted); }
 .queue-empty-ico { width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); display: grid; place-items: center; margin-bottom: 4px; }
 .queue-empty strong { color: var(--text); font-size: 15px; font-weight: 600; }
@@ -840,7 +983,8 @@ button.summary-item:disabled { cursor: default; }
 .state { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; background: var(--bg-card); }
 .state--error { color: var(--danger-text); }
 .rule-list ul { padding: 0; margin: 0; list-style: none; }
-.rule-list li { display: grid; grid-template-columns: minmax(120px,1fr) minmax(140px,1.3fr) minmax(120px,1fr) auto; gap: 8px 18px; align-items: center; padding: 16px 20px; overflow-wrap: anywhere; }
+.rule-list li { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1.25fr) minmax(0,.95fr) 180px; gap: 8px 18px; align-items: center; padding: 16px 20px; overflow-wrap: anywhere; }
+.rule-list .rule-actions { justify-content:flex-end; }
 .rule-list li + li { border-top: 1px solid var(--border); }
 .rule-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
  .rule-condition, .rule-comparison, .rule-duration { display:flex;align-items:center;gap:6px;min-width:0 }
@@ -854,7 +998,7 @@ button.summary-item:disabled { cursor: default; }
   .rule-duration .rule-unit:first-child{min-width:82px}
   .rule-dialog-foot .rule-ai-eval{white-space:normal}
 }
-.rule-preview { background: var(--bg-subtle); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; margin: 0 0 14px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.rule-preview { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 9px; margin: 0 0 14px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
 .rule-preview strong { margin-right: 6px; }
 .rule-unit { font-size: 13px; color: var(--text-muted); white-space: nowrap; }
 
@@ -947,23 +1091,5 @@ button.summary-item:disabled { cursor: default; }
 .rule-ai-eval {
   font-size: 13px;
   padding-inline: 6px;
-}
-@container alert-space (max-width: 720px) {
-  .triage-summary { grid-template-columns: repeat(4,minmax(0,1fr)); }
-  .summary-title { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-  .summary-title h1 { font-size: 16px; }
-  .summary-item { padding: 12px; }
-  .triage-body { grid-template-columns: minmax(0,1fr); }
-  .host-queue { max-height: 240px; border-inline-end: 0; border-bottom: 1px solid var(--card-border); }
-  .rule-list li { grid-template-columns: minmax(0,1fr) auto; }
-  .rule-expression, .rule-scope { grid-column: 1 / -1; }
-  .rule-actions { grid-column: 2; grid-row: 1; }
-}
-@container alert-space (max-width: 420px) {
-  .triage-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .summary-item { border-bottom: 1px solid var(--border); }
-  .queue-header { padding: 12px; }
-  .queue-filters select { min-width: 0; max-width: 100%; }
-  .queue-panel :deep(.p-pager) { flex-wrap: wrap; }
 }
 </style>
