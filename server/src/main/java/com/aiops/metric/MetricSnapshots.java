@@ -29,11 +29,9 @@ final class MetricSnapshots {
 
     /** 网卡 → [累计收字节, 累计发字节]。 */
     static Map<String, long[]> parseNet(String json) {
-        Map<String, long[]> out = new TreeMap<>();
         JsonNode root = read(json);
-        if (root == null) {
-            return out;
-        }
+        if (root == null) return Map.of();
+        Map<String, long[]> out = new TreeMap<>();
         for (var e : root.properties()) {
             if (out.size() >= MAX_DEVICES) {
                 break;
@@ -53,11 +51,9 @@ final class MetricSnapshots {
 
     /** 整盘 → [读字节, 写字节, 读次数, 写次数]。 */
     static Map<String, long[]> parseDisk(String json) {
-        Map<String, long[]> out = new TreeMap<>();
         JsonNode root = read(json);
-        if (root == null) {
-            return out;
-        }
+        if (root == null) return Map.of();
+        Map<String, long[]> out = new TreeMap<>();
         for (var e : root.properties()) {
             if (out.size() >= MAX_DEVICES) {
                 break;
@@ -112,10 +108,5 @@ final class MetricSnapshots {
             // 老记录/手工改坏的 JSON 只影响按设备筛选，整体曲线仍可用
             return null;
         }
-    }
-
-    /** {@code a} 与 {@code b} 的设备名集合是否完全一致；用于判定速率能否跨样本计算。 */
-    static boolean sameDevices(Map<String, long[]> a, Map<String, long[]> b) {
-        return a.keySet().equals(b.keySet());
     }
 }

@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,9 +92,11 @@ public class MetricSettingsService {
     public Map<Long, Settings> getAll(Collection<Long> hostIds) {
         if (hostIds.isEmpty()) return Map.of();
         Map<String, String> snapshot = config.all();
-        Map<Long, Settings> result = new LinkedHashMap<>();
+        // 相同配置只在本次快照内复用，下一次读取仍能立即看到更新。
+        Map<String, Settings> parsed = new HashMap<>();
+        Map<Long, Settings> result = LinkedHashMap.newLinkedHashMap(hostIds.size());
         for (Long id : hostIds) {
-            result.put(id, parse(snapshot.get(keyOf(id))));
+            result.put(id, parsed.computeIfAbsent(snapshot.get(keyOf(id)), this::parse));
         }
         return result;
     }

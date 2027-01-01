@@ -856,8 +856,7 @@ onBeforeUnmount(stopLiveUpdates)
 }
 .sidebar.collapsed :deep(.workspace-nav-link),
 .sidebar.collapsed :deep(.group-toggle),
-.sidebar.collapsed .side-foot .nav-item,
-.sidebar.collapsed .notice-btn { justify-content: center; padding: 0; }
+.sidebar.collapsed .side-foot .nav-item { justify-content: center; padding: 0; }
 .sidebar.collapsed .side-foot .nav-item { height: 42px; margin: 7px 0; width: 100%; }
 /* 折叠态只剩图标：描边已经说明选中，再留一根竖条会顶在图标的左边 */
 .sidebar.collapsed :deep(.workspace-nav-link.active::before) { display: none; }
@@ -993,10 +992,6 @@ onBeforeUnmount(stopLiveUpdates)
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-/* 「更多功能」折叠：箭头靠右，展开时旋转 */
-.more-caret.open {
-  transform: rotate(180deg);
-}
 
 /* 折叠项缩进一级，层级一眼看得出来 */
 .nav-item.sub {
@@ -1030,10 +1025,6 @@ onBeforeUnmount(stopLiveUpdates)
   margin-bottom: 10px;
 }
 
-.sidebar :deep(.group.sessions-group), .history-panel :deep(.group.sessions-group) {
-  flex: 1;
-  min-height: 60px;
-}
 
 .sidebar :deep(.group-head), .history-panel :deep(.group-head) {
   display: flex;
@@ -1238,17 +1229,6 @@ onBeforeUnmount(stopLiveUpdates)
   justify-content: center;
 }
 
-.empty-hint {
-  padding: 8px 10px;
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-  line-height: 1.9;
-}
-
-.empty-hint a {
-  color: var(--accent);
-  cursor: pointer;
-}
 
 .side-foot {
   flex: none;
@@ -1282,59 +1262,6 @@ onBeforeUnmount(stopLiveUpdates)
   outline-offset: -3px;
 }
 
-.notice-wrap {
-  position: relative;
-  padding: 0;
-  margin: 0;
-}
-
-.notice-btn {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 42px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--nav-item-bg);
-  box-shadow: var(--nav-item-shadow);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.notice-btn svg {
-  width: 20px;
-  height: 20px;
-}
-
-.notice-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.notice-badge {
-  position: absolute;
-  top: 5px;
-  left: 50%;
-  margin-left: 4px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--badge-bg);
-  color: var(--badge-fg);
-  font-size: 10px;
-  line-height: 17px;
-  text-align: center;
-}
-
-.notice-item.unread {
-  background: var(--accent-soft);
-}
 
 .user-row {
   box-sizing: border-box;

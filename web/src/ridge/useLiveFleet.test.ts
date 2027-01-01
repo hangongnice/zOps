@@ -22,6 +22,23 @@ function setup() {
 describe('总览自动刷新', () => {
   beforeEach(() => { vi.useFakeTimers(); request.mockReset() })
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+  it('超大列表取最近有效时间，个别坏时间戳不影响其他主机', async () => {
+    const snapshot = success(1)
+    const host = snapshot.data.summary.hosts[0]
+    snapshot.data.summary.hosts = Array(200_000).fill(host)
+    snapshot.data.summary.hosts[0] = {...host, collectedAt:'2026-12-12T23:13:59Z'}
+    snapshot.data.summary.hosts[1] = {...host, collectedAt:'invalid'}
+    request.mockResolvedValueOnce(snapshot)
+    const wrapper = mount({setup() {
+      const live = useLiveFleet(ref(false))
+      return () => h('p', live.stamp.value)
+    }})
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toBe(new Date(snapshot.data.summary.hosts[0].collectedAt)
+        .toLocaleTimeString('zh-CN', {hour12:false}))
+    } finally { wrapper.unmount() }
+  })
   it('按服务端时间拉取增量，后台停止，恢复后重新读取全窗',async()=>{
     const hidden = vi.spyOn(document,'hidden','get').mockReturnValue(false)
     request.mockResolvedValueOnce(success(3)).mockResolvedValue(success(5))

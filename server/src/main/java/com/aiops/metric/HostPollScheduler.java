@@ -69,6 +69,20 @@ public final class HostPollScheduler implements AutoCloseable {
     public synchronized void refresh(Map<Long, Long> periods, long spreadMs) {
         if (closed) return;
         Instant now = Instant.now();
+        if (!periods.equals(intervals)) rebuild(periods, spreadMs, now);
+        if (!pending.isEmpty() && dispatcher == null) {
+            dispatcher = Thread.ofVirtual().name(name + "-dispatcher").start(this::dispatch);
+        }
+        if (successes + failures + busy + deferred > 0) {
+            long lag = pending.isEmpty() ? 0 : Math.max(0, Duration.between(pending.first().time(), now).toMillis());
+            log.info("{} 上个刷新周期成功 {}，失败 {}，忙碌 {}，暂缓 {}，运行 {}，最长待调度延迟 {}ms",
+                name, successes, failures, busy, deferred, running.size(), lag);
+            successes = failures = busy = deferred = 0;
+        }
+        notifyAll();
+    }
+
+    private void rebuild(Map<Long, Long> periods, long spreadMs, Instant now) {
         Map<Long, Instant> previous = new HashMap<>();
         for (Due item : pending) previous.put(item.id(), item.time());
         pending.clear();
@@ -87,16 +101,6 @@ public final class HostPollScheduler implements AutoCloseable {
             pending.add(new Due(id, due));
         }
         intervals = Map.copyOf(periods);
-        if (!pending.isEmpty() && dispatcher == null) {
-            dispatcher = Thread.ofVirtual().name(name + "-dispatcher").start(this::dispatch);
-        }
-        if (successes + failures + busy + deferred > 0) {
-            long lag = pending.isEmpty() ? 0 : Math.max(0, Duration.between(pending.first().time(), now).toMillis());
-            log.info("{} 上个刷新周期成功 {}，失败 {}，忙碌 {}，暂缓 {}，运行 {}，最长待调度延迟 {}ms",
-                name, successes, failures, busy, deferred, running.size(), lag);
-            successes = failures = busy = deferred = 0;
-        }
-        notifyAll();
     }
 
     private synchronized Due take() throws InterruptedException {

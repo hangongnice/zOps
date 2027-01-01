@@ -115,7 +115,13 @@ export function useLive(sid: EntityId | null, running: Ref<boolean>, update: () 
       if (p.type === 'Usage') usage.value = value.usage
       if (p.type === 'ExpertStarted') step.value = (value.role || '专家') + ' · 正在分析'
       if (p.type === 'ToolCall') step.value = value.purpose || value.toolName || '正在采集证据'
-      if (p.type === 'ToolResult') step.value = value.ok ? '证据已返回，正在分析' : '工具返回异常'
+      if (p.type === 'ToolResult') {
+        step.value = value.ok ? '证据已返回，正在分析' : '工具返回异常'
+        if (value.auditUnconfirmed === true && value.withoutCall !== true) {
+          step.value += ' · 审计记录写入未确认，勿重复执行'
+          update()
+        }
+      }
       if (p.type === 'ApprovalNeeded' || p.type === 'Report') update()
       if (['Failed', 'Cancelled', 'Final'].includes(p.type)) {
         if (value.usage) usage.value = value.usage

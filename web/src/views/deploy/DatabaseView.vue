@@ -4,14 +4,17 @@ const editorBackups = new Map<string, string>()
 </script>
 <script setup lang="ts">
 import '@/styles/pages/engine.css'
+import { ElSelectV2 } from 'element-plus/es/components/select-v2/index'
+import 'element-plus/es/components/select-v2/style/css'
 import DbQueryCatalog from '@/components/database/DbQueryCatalog.vue'
 import RefreshProgress from '@/components/panel/RefreshProgress.vue'
 import HostSetupLink from '@/components/HostSetupLink.vue'
 import ResourceHeading from '@/components/panel/ResourceHeading.vue'
 import HostSelect from '@/components/panel/HostSelect.vue'
 import ServiceBlockedStage from '@/components/panel/ServiceBlockedStage.vue'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useHostRoute } from '@/composables/useHostRoute'
+import { firstBy } from '@/utils/rowIndex'
 import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import RIcon from '@/ridge/RIcon.vue'
@@ -71,8 +74,10 @@ import DbBackupDrawer from '@/components/database/DbBackupDrawer.vue'
 const router = useRouter()
 const route = useRoute()
 
-const instances = ref<DbInstance[]>([])
-const hosts = ref<Host[]>([])
+// 列表按响应整体替换，编辑表单另存草稿。
+const instances = shallowRef<DbInstance[]>([])
+const hosts = shallowRef<Host[]>([])
+const hostIndex = computed(() => firstBy(hosts.value, h => h.id))
 const loading = ref(false)
 const loadError = ref('')
 const hostsLoading = ref(false)
@@ -131,17 +136,16 @@ interface DbOptionItem {
 
 const engineDetected = computed(() => detected.value.filter((s) => s.engine === engineTab.value))
 
-const engineInstances = computed(() =>
-  instances.value.filter(
-    (i) => i.engine === engineTab.value && (hostFilter.value == null ? hosts.value.some(h => h.id === i.hostId) : i.hostId === hostFilter.value),
-  ),
-)
+const visibleInstances = computed(() => instances.value.filter(i =>
+  hostFilter.value == null ? hostIndex.value.has(i.hostId) : i.hostId === hostFilter.value
+))
+const engineInstances = computed(() => visibleInstances.value.filter(i => i.engine === engineTab.value))
 
 const dbOptions = computed<DbOptionItem[]>(() => {
   const out: DbOptionItem[] = []
   if (!targetReady.value) return out
   const matchedInstIds = new Set<number>()
-  const curHost = hosts.value.find((h) => h.id === hostFilter.value) ?? null
+  const curHost = hostFilter.value == null ? null : hostIndex.value.get(hostFilter.value)
 
   if (curHost) {
     for (const s of engineDetected.value) {
@@ -176,7 +180,7 @@ const dbOptions = computed<DbOptionItem[]>(() => {
 
   for (const inst of engineInstances.value) {
     if (matchedInstIds.has(inst.id)) continue
-    const h = hosts.value.find((x) => x.id === inst.hostId)
+    const h = hostIndex.value.get(inst.hostId)
     out.push({
       key: `inst:${inst.id}`,
       from: 'remote',
@@ -201,8 +205,10 @@ const dbOptions = computed<DbOptionItem[]>(() => {
   return out
 })
 
-const localOptions = computed(() => dbOptions.value.filter((o) => o.from === 'local'))
-const remoteOptions = computed(() => dbOptions.value.filter((o) => o.from === 'remote'))
+const instanceGroups = computed(() => [
+  { name: '本地', options: dbOptions.value.filter(o => o.from === 'local') },
+  { name: '远程', options: dbOptions.value.filter(o => o.from === 'remote') },
+])
 
 const selectedOptionKey = ref('')
 const activeId = ref<number | null>(null)
@@ -245,15 +251,13 @@ const backupMode = computed(() => {
 const targetHost = computed<Host | null>(() => {
   if (!targetReady.value) return null
   const id = currentOption.value?.hostId ?? activeInstance.value?.hostId ?? hostFilter.value ?? hosts.value[0]?.id ?? null
-  return hosts.value.find((h) => h.id === id) ?? hosts.value[0] ?? null
+  return id == null ? null : hostIndex.value.get(id) ?? hosts.value[0] ?? null
 })
 
 const engineTabs = computed<ModuleTab[]>(() =>
   (Object.keys(ENGINE_LABEL) as DbEngine[]).map((key) => {
     const detCount = detected.value.filter((s) => s.engine === key).length
-    const instCount = instances.value.filter(
-      (i) => i.engine === key && (hostFilter.value == null || i.hostId === hostFilter.value),
-    ).length
+    const instCount = visibleInstances.value.filter(i => i.engine === key).length
     return {
       key,
       label: ENGINE_LABEL[key],
@@ -812,7 +816,7 @@ const canManageCurrentHost = computed(() => {
   if (!targetReady.value) return false
   const id = currentOption.value?.hostId ?? activeInstance.value?.hostId ?? hostFilter.value ?? null
   if (id == null) return false
-  const h = hosts.value.find((x) => x.id === id)
+  const h = hostIndex.value.get(id)
   return !!h && h.canManage !== false
 })
 
@@ -1437,7 +1441,7 @@ async function enterPage(key?: unknown) {
     if (!draft || !live()) return
     const { context, text } = draft
     const inst = instances.value.find((i) => i.id === context.instanceId && i.hostId === context.hostId && i.engine === context.engine)
-    if (loadError.value || hostsError.value || !inst || !hosts.value.some((h) => h.id === context.hostId)) {
+    if (loadError.value || hostsError.value || !inst || !hostIndex.value.has(context.hostId)) {
       aiNotice.value = '原实例或主机暂不可用，未填入 SQL。'
       return
     }
@@ -1490,7 +1494,7 @@ async function loadHosts() {
     }
     hosts.value = (r.data ?? []).filter(hostRoute.visible)
     const id = hostRoute.target()
-    if (id !== undefined && !hosts.value.some(h => h.id === id)) {
+    if (id === null || (id !== undefined && !hostIndex.value.has(id))) {
       hostsError.value = '链接中的主机无效或不可访问，请重新选择主机。'
       return
     }
@@ -1547,7 +1551,7 @@ const hostRoute = useHostRoute('databases', () => void enterPage(route?.query.dr
   invalidateHost()
 })
 function chooseHost(id: number | null) {
-  if (id !== null && !hosts.value.some(h => h.id === id)) return
+  if (id !== null && !hostIndex.value.has(id)) return
   allHosts = id === null
   if (hostRoute.navigate(id)) return
   hostsError.value = ''
@@ -1839,47 +1843,32 @@ function chooseHost(id: number | null) {
           </template>
 
           <template #actions>
-            <el-select
+            <ElSelectV2
               v-if="currentOption"
               :model-value="currentOption.key"
+              :options="instanceGroups"
+              :props="{ value: 'key', label: 'name' }"
+              :fit-input-width="280"
               class="db-type-select"
               aria-label="选择实例"
               @update:model-value="onSelectOption"
             >
               <template #prefix><span class="db-type-prefix">实例</span></template>
-              <el-option-group label="本地">
-                <el-option
-                  v-for="item in localOptions"
-                  :key="item.key"
-                  :label="item.name"
-                  :value="item.key"
-                >
-                  <div class="db-opt-row">
-                    <span>{{ item.name }}</span>
-                    <el-tag size="small" type="info">{{ item.vendor === 'mariadb' ? 'MariaDB' : ENGINE_LABEL[item.engine] }}</el-tag>
-                  </div>
-                </el-option>
+              <template #default="{ item }">
+                <div class="db-opt-row">
+                  <span :title="item.name">{{ item.name }}</span>
+                  <el-tag size="small" :type="item.from === 'local' ? 'info' : 'primary'">
+                    {{ item.vendor === 'mariadb' ? 'MariaDB' : engineLabel }}
+                  </el-tag>
+                </div>
+              </template>
+              <template #footer>
                 <div class="db-opt-action">
                   <button type="button" class="link-btn" @click="goAppStore">↗ 去安装</button>
-                </div>
-              </el-option-group>
-              <el-option-group label="远程">
-                <el-option
-                  v-for="item in remoteOptions"
-                  :key="item.key"
-                  :label="item.name"
-                  :value="item.key"
-                >
-                  <div class="db-opt-row">
-                    <span>{{ item.name }}</span>
-                    <el-tag size="small">{{ ENGINE_LABEL[item.engine] }}</el-tag>
-                  </div>
-                </el-option>
-                <div class="db-opt-action">
                   <button type="button" class="link-btn" @click="openCreate()">↗ 添加远程服务器</button>
                 </div>
-              </el-option-group>
-            </el-select>
+              </template>
+            </ElSelectV2>
 
             <PanelSearch v-if="currentOption && engineTab !== 'redis'" v-model="dbSearch" placeholder="搜索" style="width: 200px" />
             <el-button

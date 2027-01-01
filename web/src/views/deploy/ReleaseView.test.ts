@@ -1,6 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ReleaseView from '@/views/deploy/ReleaseView.vue'
+import { bestCoveredProject } from './releasePresentation'
 import { takeResourceChat } from '@/utils/resourceChat'
 import { workspaceKey } from '@/utils/workspace'
 
@@ -186,6 +187,15 @@ it('从静态网站项目和团队复核入口均可找到集群申请，切换�
 })
 
 const groupFixture = {id:8,name:'业务集群',type:'CLUSTER',scopeKey:'team:7',hostId:3,hostIds:[3,9]}
+it('集群覆盖只计不同的成员主机，忽略其它项目与组外主机，同分取首项', () => {
+  const projects = ['a','b','c'].map(id => ({id, name:id, kind:'ZIP' as const, scopeKey:'team:7'}))
+  const targets = ['a','a','a','c','c','b','b','other'].map((projectId,i) =>
+    ({...info.targets[0],id:String(i),projectId,hostId:[3,3,22,3,9,9,3,9][i]}))
+  expect(bestCoveredProject(projects,targets,[3,9])).toBe(projects[1])
+  expect(bestCoveredProject(projects,targets,[])).toBe(projects[0])
+  expect(bestCoveredProject(projects,[],[3,9])).toBe(projects[0])
+  expect(bestCoveredProject([],targets,[3,9])).toBeUndefined()
+})
 function fromCluster() {
   Object.assign(mock.query,{tab:'sites',groupId:'8',host:'9'})
   mock.hosts.mockResolvedValue({code:0,data:[3,9].map(id=>({id,name:'节点'+id,createdBy:'a',teamId:7}))})

@@ -4,7 +4,7 @@ import RefreshProgress from '@/components/panel/RefreshProgress.vue'
 import ModuleTabs from '@/components/panel/ModuleTabs.vue'
 import ResourceHeading from '@/components/panel/ResourceHeading.vue'
 import PanelStatus from '@/components/panel/PanelStatus.vue'
-import { fmtRelative, fmtNum, formatDateParts } from '@/utils/format'
+import { fmtRelative, fmtNum, formatDateParts, quotaPct, quotaLevel } from '@/utils/format'
 import { toErrorText } from '@/api/http'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -116,18 +116,6 @@ function fmtDuration(ms: number): string {
 
 function usageNumber(n: number | null) {
   return n == null ? '暂不可用' : fmtNum(n)
-}
-
-function quotaPct(used: number, limit: number): number {
-  if (!limit) return 0
-  return Math.min(100, Math.round((used / limit) * 100))
-}
-
-function quotaLevel(used: number, limit: number): string {
-  const pct = quotaPct(used, limit)
-  if (pct >= 95) return 'danger'
-  if (pct >= 80) return 'warn'
-  return 'ok'
 }
 
 function quotaText(limit: number): string {

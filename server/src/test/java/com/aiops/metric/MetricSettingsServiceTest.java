@@ -70,6 +70,19 @@ class MetricSettingsServiceTest {
     }
 
     @Test
+    void repeatedSettingsStayLocalToOneSnapshot() {
+        when(config.all()).thenReturn(store);
+        store.put(service.keyOf(1L), "{\"enabled\":false}");
+        store.put(service.keyOf(2L), "{\"enabled\":false}");
+        var first = service.getAll(List.of(1L, 2L));
+        store.put(service.keyOf(1L), "{\"enabled\":true}");
+        var second = service.getAll(List.of(1L, 2L));
+        assertFalse(first.get(1L).enabled());
+        assertTrue(second.get(1L).enabled());
+        assertFalse(second.get(2L).enabled());
+    }
+
+    @Test
     void bulkSettingsUseOneSnapshotAndOnlyRequestedHosts() {
         when(config.all()).thenReturn(Map.of(
             service.keyOf(1L), "{\"enabled\":false,\"intervalSeconds\":60}",

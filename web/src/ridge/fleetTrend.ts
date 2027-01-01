@@ -6,27 +6,37 @@ export const gapMs = 30_000
 // 采样按时间升序。每个时间点只纳入过去 30 秒内各主机的最后一次采样。
 export function liveTrend(samples: Sample[]): TrendSample[] {
   const result: TrendSample[] = []
-  const latest = new Map<Sample['hostId'], Sample>()
+  const latest = new Map<Sample['hostId'], number>()
+  const times = samples.map(s => Date.parse(s.at))
   for (let i = 0; i < samples.length; i++) {
-    const start = Date.parse(samples[i].at)
+    const start = times[i]
     while (true) {
-      const sample = samples[i]
-      latest.set(sample.hostId, sample)
-      if (!samples[i + 1] || Date.parse(samples[i + 1].at) - start > 3500) break
+      latest.set(samples[i].hostId, i)
+      if (i + 1 === samples.length || times[i + 1] - start > 3500) break
       i++
     }
-    const at = samples[i].at
-    const cutoff = Date.parse(at) - gapMs
-    const batch: Sample[] = []
-    for (const [id, sample] of latest) {
-      if (Date.parse(sample.at) < cutoff) latest.delete(id)
-      else if (sample.cpu != null || sample.mem != null || sample.disk != null) batch.push(sample)
+    const cutoff = times[i] - gapMs
+    let hosts = 0, cpu = 0, mem = 0, disk = 0
+    let cpuCount = 0, memCount = 0, diskCount = 0
+    for (const [id, index] of latest) {
+      if (times[index] < cutoff) {
+        latest.delete(id)
+        continue
+      }
+      const s = samples[index]
+      if (s.cpu == null && s.mem == null && s.disk == null) continue
+      hosts++
+      if (s.cpu != null) { cpu += s.cpu; cpuCount++ }
+      if (s.mem != null) { mem += s.mem; memCount++ }
+      if (s.disk != null) { disk += s.disk; diskCount++ }
     }
-    function mean(key: SeriesKey) {
-      const values = batch.map(s => s[key]).filter((v): v is number => v != null)
-      return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null
-    }
-    result.push({ at, cpu: mean('cpu'), mem: mean('mem'), disk: mean('disk'), hosts: batch.length })
+    result.push({
+      at: samples[i].at,
+      cpu: cpuCount ? cpu / cpuCount : null,
+      mem: memCount ? mem / memCount : null,
+      disk: diskCount ? disk / diskCount : null,
+      hosts,
+    })
   }
   return result
 }

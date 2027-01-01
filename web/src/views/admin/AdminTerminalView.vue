@@ -784,32 +784,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.at-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 16px 20px;
-  border: 1px solid var(--card-border);
-  border-radius: var(--r-md);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card)) 0%, var(--bg-card) 60%);
-  box-shadow: var(--shadow-card);
-}
-.at-hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.at-hero-ico {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 11px;
-  background: linear-gradient(135deg, var(--accent) 0%, #3b82f6 100%);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 14px rgb(0 94 235 / 0.22);
-}
-.at-hero-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.at-hero-title h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
 .at-state-pill {
   display: inline-flex;
   align-items: center;
@@ -825,7 +799,6 @@ onBeforeUnmount(() => {
 .at-state-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
 .at-state-pill.ok { border-color: color-mix(in srgb, var(--success) 38%, transparent); background: var(--success-soft); color: var(--success); }
 .at-state-pill.ok i { background: var(--success); }
-.at-hero-left p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .at-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .at-kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

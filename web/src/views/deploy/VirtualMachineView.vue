@@ -465,8 +465,9 @@ async function doCreate() {
     if (r.data) ElMessage.warning(r.data)
     else ElMessage.success(`虚拟机 ${f.name} 已创建`)
     createOpen.value = false
+    const beforeRefresh = govVersion
     if (hostId.value === targetId) await load()
-    if (governanceTeamId.value != null) void loadGovernance()
+    if (governanceTeamId.value != null && govVersion === beforeRefresh) void loadGovernance()
   } catch (e) {
     createError.value = toErrorText(e, '创建失败')
   } finally {
@@ -626,7 +627,7 @@ async function load() {
     if (res.code === 0) resources.value = res.data ?? null
     else resourcesError.value = res.message || '读取虚拟机资源失败'
     await loadIsos(targetId, version)
-    if (governanceTeamId.value != null) void loadGovernance()
+    if (version === loadVersion && hostId.value === targetId && governanceTeamId.value != null) void loadGovernance()
   } catch (e) {
     if (version === loadVersion) error.value = toErrorText(e, '读取虚拟机信息失败')
   } finally {
@@ -755,6 +756,7 @@ async function loadGovernance() {
 
 watch(governanceTeamId, (tid) => {
   govVersion++
+  vmGovLoading.value = false
   vmGovOverview.value = null
   vmGovRequests.value = []
   vmGovError.value = ''

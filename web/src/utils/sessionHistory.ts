@@ -116,6 +116,25 @@ export function sameTool(tool: Tool, name: string, command: string, hostId?: num
     && (hostId == null || tool.hostId == null || tool.hostId === hostId)
 }
 
+// undefined 表示没有开始记录，null 表示判定有歧义，不能再建一张卡。
+export function decisionTarget<T extends Tool>(pending: ReadonlySet<T> | undefined,
+  command: string, hostId: number | null, turn?: ReadonlySet<T>) {
+  if (!pending) return
+  let match: T | undefined
+  let latest: T | undefined
+  for (const tool of pending) {
+    if (turn && !turn.has(tool)) continue
+    latest = tool
+    if (tool.readOnly != null || (tool.done && !tool.unconfirmed)) continue
+    if (!sameTool(tool, 'exec_command', command, hostId)) continue
+    if (match) return null
+    match = tool
+  }
+  if (match) return match
+  // 当前调用重复补发已有判定时保留原卡，不能跨过其他工具。
+  if (latest && !latest.done && sameTool(latest, 'exec_command', command, hostId)) return latest
+}
+
 // 回执没有轮次或命令。若旧调用也在等回执，不能凭同一个 ID 把成功归给新调用。
 export function receiptTarget(tools: Iterable<MsgPayload>, id: string, name: string) {
   const candidates: Tool[] = []
@@ -127,18 +146,54 @@ export function receiptTarget(tools: Iterable<MsgPayload>, id: string, name: str
   for (const tool of candidates) markUnconfirmed(tool)
 }
 
+function append<T>(groups: Map<string, T[]>, key: string, value: T) {
+  const group = groups.get(key)
+  if (group) group.push(value)
+  else groups.set(key, [value])
+}
+
+// 截断时按命令缩小候选范围；缺失的命令仍按通配处理。
+function uniqueMatch(tools: Tool[]) {
+  const commands = new Map<string, Tool[]>()
+  for (const tool of tools) append(commands, tool.command, tool)
+  return (query: Tool) => {
+    let match: Tool | undefined
+    const buckets = query.command ? [commands.get(query.command), commands.get('')] : [tools]
+    for (const bucket of buckets) for (const tool of bucket || []) {
+      if (!sameTool(tool, query.name, query.command, query.hostId)) continue
+      if (match) return
+      match = tool
+    }
+    return match
+  }
+}
+
 export function restoreSessionHistory(
   messages: Array<Record<string, unknown>>,
   events: StoredEvent[] = [],
   remediations: StoredRemediation[] = [],
   materialOnly = false,
 ): MsgPayload[] {
+  const waiting = new Map<string, Set<Tool>>()
+  function track(tool: Tool, groups: Map<string, Tool[]>) {
+    const id = tool.callId
+    append(groups, id, tool)
+    if (!waiting.has(id)) waiting.set(id, new Set())
+    waiting.get(id)!.add(tool)
+  }
+  function take(id: string, name: string) {
+    const pending = waiting.get(id)
+    if (!pending) return
+    const tool = receiptTarget(pending, id, name)
+    if (tool) pending.delete(tool)
+    return tool
+  }
   const declarations = new Map<string, Tool[]>()
   const callsByMessage = new Map<Record<string, unknown>, Tool[]>()
   for (const message of messages) {
     if (message.role === 'tool') {
       const id = String(message.toolCallId || '')
-      const tool = receiptTarget(declarations.get(id) || [], id, '')
+      const tool = take(id, '')
       if (!tool) continue
       const text = String(message.content || '')
       const code = /退出码[：:]\s*(-?\d+)/.exec(text)
@@ -151,47 +206,48 @@ export function restoreSessionHistory(
       continue
     }
     if (!message.toolCallsJson) continue
-    try {
-      const calls = JSON.parse(String(message.toolCallsJson)) as Array<{
-        id: string; function?: { name?: string; arguments?: string | Record<string, unknown> }
-      }>
-      const declared: Tool[] = []
-      for (const call of calls) {
-        const args = typeof call.function?.arguments === 'string'
-          ? JSON.parse(call.function.arguments) : call.function?.arguments || {}
+    let calls: unknown
+    try { calls = JSON.parse(String(message.toolCallsJson)) } catch { continue }
+    if (!Array.isArray(calls)) continue
+    const declared: Tool[] = []
+    for (const call of calls) {
+      if (typeof call?.id !== 'string') continue
+      try {
+        const raw = call.function?.arguments
+        const args = typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}
+        if (!args || typeof args !== 'object' || Array.isArray(args)) continue
         const hostId = args.hostId == null ? null : Number(args.hostId)
-        const tool: Tool = { kind: 'tool', callId: call.id, name: call.function?.name || '',
+        const tool: Tool = { kind: 'tool', callId: call.id, name: String(call.function?.name || ''),
           command: String(args.command || ''), purpose: String(args.purpose || ''),
           hostId, done: false, ok: false, exitCode: null, execMs: 0,
           stdout: '', stderr: '', errorMessage: '' }
         declared.push(tool)
-        const group = declarations.get(call.id) || []
-        group.push(tool)
-        declarations.set(call.id, group)
-      }
-      callsByMessage.set(message, declared)
-    } catch { /* 旧记录格式损坏时保留其他消息 */ }
+        track(tool, declarations)
+      } catch { /* 单条损坏的参数不影响同批其余调用。 */ }
+    }
+    callsByMessage.set(message, declared)
   }
+  waiting.clear()
   const eventCalls = new Map<number, Tool>()
   const groups = new Map<string, Tool[]>()
   const pendingTools = new Set<Tool>()
-  const seen = new Set<number>()
-  for (const event of events) {
-    if (seen.has(event.id)) continue
-    seen.add(event.id)
+  const unique = new Map<number, StoredEvent>()
+  for (const event of events) if (!unique.has(event.id)) unique.set(event.id, event)
+  const ordered = [...unique.values()].sort((a, b) => a.id - b.id)
+  for (const event of ordered) {
     const p = event.data
     const id = String(p.callId || '')
     const name = String(p.toolName || '')
     if (event.type === 'ToolCall') {
-      const group = groups.get(id) || []
       const command = String(p.command || '')
       const hostId = p.hostId == null ? null : Number(p.hostId)
-      let tool = group.at(-1)
-      if (!tool || tool.done || !sameTool(tool, name, command, hostId)) {
+      const decision = name === 'exec_command' && p.pending === false
+      let tool = decision ? decisionTarget(waiting.get(id), command, hostId) : groups.get(id)?.at(-1)
+      if (tool === null) continue
+      if (!tool || (!decision && tool.done) || !sameTool(tool, name, command, hostId)) {
         tool = { kind: 'tool', callId: id, name, command, purpose: String(p.purpose || ''), hostId,
           done: false, ok: false, exitCode: null, execMs: 0, stdout: '', stderr: '', errorMessage: '' }
-        group.push(tool)
-        groups.set(id, group)
+        track(tool, groups)
         pendingTools.add(tool)
       }
       eventCalls.set(event.id, tool)
@@ -205,7 +261,7 @@ export function restoreSessionHistory(
       })
     } else if (event.type === 'ToolResult') {
       if (p.withoutCall === true) continue
-      const tool = receiptTarget(groups.get(id) || [], id, name)
+      const tool = take(id, name)
       if (!tool) continue
       pendingTools.delete(tool)
       Object.assign(tool, { done: true, ok: p.ok === true,
@@ -227,17 +283,14 @@ export function restoreSessionHistory(
   // 两条记录流独立落库。按出现顺序匹配，缺段时只接纳唯一兼容的声明。
   const matched = new Map<Tool, Tool>()
   for (const [id, group] of groups) {
-    const declared = declarations.get(id) || []
+    const declared = declarations.get(id)
+    if (!declared) continue
+    const partial = declared.length !== group.length
+    const declarationFor = partial && uniqueMatch(declared)
+    const eventFor = partial && uniqueMatch(group)
     for (const [index, tool] of group.entries()) {
-      const compatible = (item: Tool) => sameTool(item, tool.name, tool.command, tool.hostId)
-      let item = declared[index]
-      if (declared.length !== group.length) {
-        const options = declared.filter(compatible)
-        if (options.length !== 1) continue
-        item = options[0]!
-        if (group.filter(other => sameTool(item, other.name, other.command, other.hostId)).length !== 1) continue
-      }
-      if (!item || !compatible(item) || matched.has(item)) continue
+      const item = declarationFor ? declarationFor(tool) : declared[index]
+      if (!item || (eventFor && eventFor(item) !== tool) || !sameTool(item, tool.name, tool.command, tool.hostId)) continue
       if (!tool.done && item.done) Object.assign(tool, { done: true, ok: item.ok, exitCode: item.exitCode,
         stdout: item.stdout, execMs: item.execMs, errorMessage: item.errorMessage })
       tool.command ||= item.command
@@ -247,7 +300,13 @@ export function restoreSessionHistory(
       matched.set(item, tool)
     }
   }
-  const reports = events.filter((e) => e.type === 'Report').slice()
+  const reports = new Set(ordered.filter(e => e.type === 'Report'))
+  const bySummary = new Map<string, StoredEvent[]>()
+  const summaryKey = (root: unknown, fix: unknown) => JSON.stringify([root, fix])
+  for (const event of [...reports].reverse()) {
+    const key = summaryKey(event.data.rootCause, event.data.fixCommand)
+    append(bySummary, key, event)
+  }
   const reportFromEvent = (event: StoredEvent): DiagnosisReport => {
     const p = event.data
     return {
@@ -265,11 +324,10 @@ export function restoreSessionHistory(
   const showTool = (tool?: Tool) => {
     if (tool && !shownTools.has(tool)) { out.push(tool); shownTools.add(tool) }
   }
-  const shownEvents = new Set<number>()
+  let cursor = 0
   const showEventsThrough = (lastId = Number.POSITIVE_INFINITY) => {
-    for (const event of events) {
-      if (event.id > lastId || shownEvents.has(event.id)) continue
-      shownEvents.add(event.id)
+    while (cursor < ordered.length && ordered[cursor].id <= lastId) {
+      const event = ordered[cursor++]
       const p = event.data
       if (event.type === 'ToolCall') showTool(eventCalls.get(event.id))
       if (event.type === 'ExpertOpinion') out.push({ kind: 'expert',
@@ -313,19 +371,28 @@ export function restoreSessionHistory(
     }
     const {clean, report} = parseReport(text)
     if (clean) out.push({ kind: 'ai', text: clean })
+    let event: StoredEvent | undefined
     if (!report) {
-      const index = reports.findIndex(event => containsReportChoices(text, reportFromEvent(event)))
-      if (index >= 0) {
-        const event = reports.splice(index, 1)[0]!
-        showEventsThrough(event.id)
-        showReport(reportFromEvent(event), event)
+      if (!/```(?:genui|dsh-ui)/i.test(text)) continue
+      for (const candidate of reports) {
+        if (containsReportChoices(text, reportFromEvent(candidate))) {
+          event = candidate
+          break
+        }
       }
-      continue
+      if (!event) continue
+    } else {
+      const matches = bySummary.get(summaryKey(report.rootCause, report.fixCommand))
+      while (matches?.length && !event) {
+        const candidate = matches.pop()!
+        if (reports.has(candidate)) event = candidate
+      }
     }
-    const index = reports.findIndex((e) => e.data.rootCause === report.rootCause && e.data.fixCommand === report.fixCommand)
-    const event = index >= 0 ? reports.splice(index, 1)[0] : undefined
-    if (event) showEventsThrough(event.id)
-    showReport(report, event)
+    if (event) {
+      reports.delete(event)
+      showEventsThrough(event.id)
+    }
+    showReport(report ?? reportFromEvent(event!), event)
   }
   // 结论已落库但 transcript 未完成写入时，也能恢复结论与修复任务。
   for (const event of reports) {

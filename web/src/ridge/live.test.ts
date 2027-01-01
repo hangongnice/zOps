@@ -7,6 +7,23 @@ function point(t:number,id:number,cpu:number|null,mem:number|null=null): LiveSam
   return {at:at(t),hostId:id,cpu,mem,disk:40}
 }
 describe('总览实时采样',()=>{
+ it('窗口边界包含同轮 3500ms 和恰好 30 秒的主机，下一毫秒剔除',()=>{
+  const atMs=(ms:number)=>new Date(1700000000000+ms).toISOString()
+  const samples=[
+   {hostId:'1',at:atMs(0),cpu:0,mem:null},
+   {hostId:1,at:atMs(3500),cpu:10,mem:20,disk:0},
+   {hostId:2,at:atMs(3501),cpu:null,mem:null},
+   {hostId:3,at:atMs(30000),cpu:null,mem:40,disk:60},
+   {hostId:3,at:atMs(33501),cpu:null,mem:null,disk:null},
+  ]
+  expect(liveTrend(samples)).toEqual([
+   {at:atMs(3500),hosts:2,cpu:5,mem:20,disk:0},
+   {at:atMs(3501),hosts:2,cpu:5,mem:20,disk:0},
+   {at:atMs(30000),hosts:3,cpu:5,mem:30,disk:30},
+   {at:atMs(33501),hosts:0,cpu:null,mem:null,disk:null},
+  ])
+  expect(liveTrend([])).toEqual([])
+ })
  it('同轮采样按主机去重，零值参与均值，缺测留空',()=>{
   expect(liveTrend([point(0,1,99),point(1,1,0),point(2,2,20,42),point(12,1,null)])).toEqual([
    {at:at(2),cpu:10,mem:42,disk:40,hosts:2},{at:at(12),cpu:20,mem:42,disk:40,hosts:2}

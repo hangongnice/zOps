@@ -1,3 +1,20 @@
+import type { ReleaseProject, ReleaseTarget } from '@/api/releases'
+
+/** 优先覆盖更多集群成员的项目，同一主机只计一次，平局保留目录原序。 */
+export function bestCoveredProject(projects: ReleaseProject[], targets: ReleaseTarget[], members: number[]) {
+  if (projects.length < 2 || !members.length) return projects[0]
+  const cluster = new Set(members)
+  const coverage = new Map<string, Set<number>>()
+  for (const { projectId, hostId } of targets) {
+    if (!cluster.has(hostId)) continue
+    const hosts = coverage.get(projectId)
+    if (hosts) hosts.add(hostId)
+    else coverage.set(projectId, new Set([hostId]))
+  }
+  return projects.reduce((best, p) =>
+    (coverage.get(p.id)?.size ?? 0) > (coverage.get(best.id)?.size ?? 0) ? p : best)
+}
+
 export const fmt = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',

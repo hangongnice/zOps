@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { restoreSessionHistory, type StoredEvent } from './sessionHistory'
 describe('会话恢复', () => {
+  it('批次内损坏的参数不吞掉前后两条正常命令及回执', () => {
+    const calls = ['first','broken','last'].map(id => ({id, function: {
+      name:'exec_command', arguments:id==='broken' ? '{' : JSON.stringify({command:id}),
+    }}))
+    calls.splice(1, 0, {id:'invalid',function:{name:'exec_command',arguments:'{"command":{"toString":null}}'}})
+    const rows = restoreSessionHistory([
+      {role:'assistant', toolCallsJson: JSON.stringify(calls)},
+      {role:'tool', toolCallId:'first', content:'退出码：0'},
+      {role:'tool', toolCallId:'last', content:'退出码：1'},
+    ])
+    expect(rows.filter(r=>r.kind==='tool')).toMatchObject([
+      {command:'first', exitCode:0, ok:true}, {command:'last', exitCode:1, ok:false},
+    ])
+  })
   it('联查回放保留每台主机的状态，部分失败不会显示为全部成功', () => {
     const rows = [{hostId:2,name:'节点甲',status:'ok',detail:'空间充足'},{hostId:3,name:'节点乙',status:'failed',detail:'连接超时'}]
     const result=restoreSessionHistory([],[
@@ -190,4 +204,97 @@ it('历史中没有开始事件的跳过结果不能认领先前失败的同号�
   ]
   expect(restoreSessionHistory([], events).filter(m => m.kind === 'tool'))
     .toMatchObject([{ command: 'check', unconfirmed: true, exitCode: null }])
+})
+
+it('同号事件乱序重放时只展示一份结论及对应处置，保留事件顺序和输入', () => {
+  const report = { id: 4, type: 'Report', data: { rootCause: '过载', fixCommand: '无' } }
+  const events = [
+    report,
+    { id: 3, type: 'ToolResult', data: { callId: 'a', ok: true, exitCode: 0, auditUnconfirmed: true } },
+    { id: 1, type: 'MemoryUsed', data: { count: 1 } },
+    { id: 2, type: 'ToolCall', data: { callId: 'a', command: 'check' } },
+    report,
+  ]
+  const rows = restoreSessionHistory([], events, [{ reportId: 4, stage: 'VERIFY_OK', message: '已复核' }])
+  expect(rows.map(m => m.kind)).toEqual(['memory-used', 'tool', 'report'])
+  expect(rows[1]).toMatchObject({ ok: true, auditUnconfirmed: true })
+  expect(rows[2]).toMatchObject({ reportId: 4, fixExecuted: true })
+  expect(events.map(e => e.id)).toEqual([4, 3, 1, 2, 4])
+})
+
+it('失败后补到护栏判定和真实回执时仍只恢复同一条命令', () => {
+  const call = { callId: 'late', toolName: 'exec_command', command: 'check', hostId: 7 }
+  const tools = restoreSessionHistory([], [
+    { id: 1, type: 'ToolCall', data: { ...call, pending: true } },
+    { id: 2, type: 'Failed', data: {} },
+    { id: 3, type: 'ToolCall', data: { ...call, pending: false, readOnly: true } },
+    { id: 4, type: 'ToolResult', data: { ...call, ok: false, exitCode: 2, auditUnconfirmed: true } },
+  ]).filter(m => m.kind === 'tool')
+  expect(tools).toMatchObject([{ readOnly: true, exitCode: 2, unconfirmed: false, auditUnconfirmed: true }])
+})
+
+it('截断后仅合并双向唯一的调用，缺主机号不跨主机认领成功', () => {
+  const declaration = { role: 'assistant', toolCallsJson: JSON.stringify([
+    { id: 'x', function: { name: 'exec_command', arguments: { command: 'check' } } },
+  ]) }
+  const a = { callId: 'x', toolName: 'exec_command', command: 'check' }
+  const tools = restoreSessionHistory([declaration], [
+    { id: 1, type: 'ToolCall', data: { ...a, hostId: 1 } },
+    { id: 2, type: 'ToolResult', data: { ...a, exitCode: 0, ok: true } },
+    { id: 3, type: 'ToolCall', data: { ...a, hostId: 2 } },
+  ]).filter(m => m.kind === 'tool')
+  expect(tools).toMatchObject([{ done: false }, { hostId: 1, ok: true }, { hostId: 2, done: false }])
+})
+
+it('正文报告与交互选项交替出现时每份报告只认领一次，重复摘要按顺序匹配', () => {
+  const data = { rootCause: '慢', fixCommand: '无', options: ['检查磁盘', '继续观察'] }
+  const card = '```genui\n' + JSON.stringify({ type: 'choice', options: data.options }) + '\n```'
+  const text = '---REPORT---\n根因: 慢\n修复命令: 无\n---END---'
+  const out = restoreSessionHistory([
+    { role: 'assistant', content: card }, { role: 'user', content: '检查磁盘' },
+    { role: 'assistant', content: text }, { role: 'assistant', content: text },
+  ], [7, 8, 9].map(id => ({ id, type: 'Report', data })))
+  const reports = out.filter(m => m.kind === 'report')
+  expect(reports.map(m => m.reportId)).toEqual([7, 8, 9])
+  expect(reports[0].report.selectedOption).toBe('检查磁盘')
+})
+
+it('取消后隔着同号的另一工具补发命令判定和具名回执，只更新原命令', () => {
+  const a = { callId: 'x', toolName: 'exec_command', command: 'check', hostId: 7 }
+  const b = { callId: 'x', toolName: 'list_hosts', command: 'list' }
+  const tools = restoreSessionHistory([], [
+    { id: 1, type: 'ToolCall', data: { ...a, pending: true } },
+    { id: 2, type: 'Cancelled', data: {} },
+    { id: 3, type: 'ToolCall', data: b },
+    { id: 4, type: 'ToolCall', data: { ...a, pending: false, readOnly: true } },
+    { id: 5, type: 'ToolResult', data: { ...a, ok: true, exitCode: 0, stdout: 'A', auditUnconfirmed: true } },
+  ]).filter(m => m.kind === 'tool')
+  expect(tools).toMatchObject([
+    { name: a.toolName, readOnly: true, ok: true, stdout: 'A', cancelled: false, unconfirmed: false, auditUnconfirmed: true },
+    { name: b.toolName, done: false, ok: false, stdout: '' },
+  ])
+})
+
+it('同号同命令有两份待确认记录时不把迟到判定归给最近一张', () => {
+  const call = { callId: 'x', toolName: 'exec_command', command: 'check', pending: true }
+  const tools = restoreSessionHistory([], [
+    { id: 1, type: 'ToolCall', data: call }, { id: 2, type: 'Failed', data: {} },
+    { id: 3, type: 'ToolCall', data: call },
+    { id: 4, type: 'ToolCall', data: { ...call, pending: false, readOnly: true } },
+    { id: 5, type: 'ToolResult', data: { ...call, ok: true, exitCode: 0 } },
+  ]).filter(m => m.kind === 'tool')
+  expect(tools).toHaveLength(2)
+  expect(tools.every(t => t.readOnly == null && t.unconfirmed && !t.ok)).toBe(true)
+})
+
+it('已拿到护栏判定的旧调用不参与下一次判定的匹配', () => {
+  const data = { callId: 'x', toolName: 'exec_command', command: 'check', pending: true }
+  const tools = restoreSessionHistory([], [
+    { id: 1, type: 'ToolCall', data },
+    { id: 2, type: 'ToolCall', data: { ...data, pending: false, readOnly: true } },
+    { id: 3, type: 'ToolCall', data: { ...data, command: 'other' } },
+    { id: 4, type: 'ToolCall', data },
+    { id: 5, type: 'ToolCall', data: { ...data, pending: false, readOnly: false } },
+  ]).filter(m => m.kind === 'tool')
+  expect(tools.map(tool => tool.readOnly)).toEqual([true, undefined, false])
 })

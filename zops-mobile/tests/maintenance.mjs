@@ -40,12 +40,12 @@ try {
         return 'callback'
       },
       async nativePromise(plugin, action, o) {
-        if (plugin === 'App' && action === 'getInfo') return { version: '3.1.13' }
+        if (plugin === 'App' && action === 'getInfo') return { version: '3.1.14' }
         if (plugin === 'AppUpdates' && action === 'check') {
           window.checkedOrigin = o.origin
           window.checks = (window.checks || 0) + 1
           if (window.checks === 1) await new Promise(resolve => { window.finishAuto = resolve })
-          return { available: true, version: '3.1.14', bytes: 2097152, resumeBytes: 1048576, sha256: 'a'.repeat(64) }
+          return { available: true, version: '3.1.15', bytes: 2097152, resumeBytes: 1048576, sha256: 'a'.repeat(64) }
         }
         if (plugin === 'AppUpdates' && action === 'install') {
           window.installs.push(o)
@@ -105,8 +105,8 @@ try {
   await update.click()
   await check('正在检查更新')
   await page.evaluate(() => window.finishAuto())
-  await check('已安装 3.1.13')
-  await check('发现新版本 3.1.14')
+  await check('已安装 3.1.14')
+  await check('发现新版本 3.1.15')
   assert.equal(await page.evaluate(() => window.checks), 1)
   await click('关闭更新')
   await page.locator('.update-dialog').waitFor({state:'detached'})

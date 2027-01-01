@@ -1537,7 +1537,7 @@ describe('虚拟机页 · 团队额度与归属治理', () => {
     }
   })
 
-  it('调整规格回到团队额度内后可正常创建', async () => {
+  it.each(['成功', '失败'])('调整规格回到团队额度内后可正常创建，列表刷新%s时均只更新一次额度', async (result) => {
     useEdition().setEdition('enterprise')
     mocks.listHosts.mockResolvedValue({ code: 0, data: [{ ...HOST, teamId: 10 }] })
     const response = teamGovOverview()
@@ -1556,9 +1556,15 @@ describe('虚拟机页 · 团队额度与归属治理', () => {
       await w.get('#vm-create-cpu').setValue('1')
       expect(w.find('.dialog [role="status"]').exists()).toBe(false)
       expect(dialogButton(w, '创建')?.attributes('disabled')).toBeUndefined()
+      mocks.getVmGovernanceOverview.mockClear()
+      mocks.listVmQuotaRequests.mockClear()
+      if (result === '失败') mocks.getVms.mockRejectedValueOnce(new Error('列表暂不可用'))
       await w.get('#vm-create-form').trigger('submit')
       await flushPromises()
       expect(mocks.createVm).toHaveBeenCalledExactlyOnceWith(HOST.id, expect.objectContaining({ name: 'small-vm', vcpus: 1 }))
+      if (result === '失败') expect(w.text()).toContain('列表暂不可用')
+      expect(mocks.getVmGovernanceOverview).toHaveBeenCalledExactlyOnceWith(10)
+      expect(mocks.listVmQuotaRequests).toHaveBeenCalledExactlyOnceWith(10)
     } finally {
       w.unmount()
       useEdition().setEdition('')

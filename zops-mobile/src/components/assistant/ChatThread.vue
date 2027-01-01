@@ -138,6 +138,9 @@ const preview = computed(() =>
         <summary>关联经验 · {{ t.memories.length }}</summary>
         <p v-for="m in t.memories">{{ m.title }}</p>
       </details>
+      <div v-if="t.kind === 'tool' && t.auditUnconfirmed" class="chip warn" role="status">
+        审计记录写入未确认，请核对执行结果，勿重复执行。
+      </div>
     </template>
     <button v-if="end != null" class="text-link full load-later" @click="$emit('later')">
       加载后续记录（剩余 {{ turns.length - end }} 条）<I name="chevron-down" :n="15" />

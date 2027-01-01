@@ -98,7 +98,7 @@ class MetricCollectAuditTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "  ", "@@CPU1\n@@MEM\n@@LOAD\ninvalid", "@@CPUMODEL\nmodel\n@@CPUCORES\n4"})
+    @ValueSource(strings = {"", "  ", "@@LOAD\nNaN Infinity -Infinity", "@@DISK\nNaN%", "@@CPU1\n@@MEM\n@@LOAD\ninvalid", "@@CPUMODEL\nmodel\n@@CPUCORES\n4"})
     void emptySuccessfulOutputIsNotAnObservation(String output) {
         when(ssh.exec(any(), anyString(), anyString(), anyInt()))
             .thenReturn(new SshExecutor.SshExecResult(0, output, "", 10, false, null));
@@ -108,6 +108,29 @@ class MetricCollectAuditTest {
         verify(audit).recordForHost(eq(host), eq("alice"), eq("主机指标采集"),
             eq(CommandAudit.SOURCE_HOSTINFO), eq(false), eq("未采集到指标"),
             isNull(), isNull(), isNull(), anyLong());
+    }
+
+    @Test
+    void partialMemoryKeepsMissingFieldsDistinctFromZero() {
+        when(ssh.exec(any(), anyString(), anyString(), anyInt())).thenReturn(
+            new SshExecutor.SshExecResult(0, "@@MEM\nMemTotal: 100 kB", "", 10, false, null),
+            new SshExecutor.SshExecResult(0, "@@MEM\nMemAvailable: 20 kB", "", 10, false, null),
+            new SshExecutor.SshExecResult(0, "@@MEM\nMemTotal: 100 kB\nMemAvailable: 0 kB\nSwapTotal: 10 kB", "", 10, false, null));
+        HostMetric total = service.collectNow(HOST_ID, "alice");
+        assertEquals(102400L, total.getMemTotalBytes());
+        assertNull(total.getMemAvailableBytes());
+        assertNull(total.getMemUsedBytes());
+        assertNull(total.getSwapTotalBytes());
+        assertNull(total.getMemPct());
+        HostMetric available = service.collectNow(HOST_ID, "alice");
+        assertEquals(20480L, available.getMemAvailableBytes());
+        assertNull(available.getMemTotalBytes());
+        assertNull(available.getMemUsedBytes());
+        HostMetric zero = service.collectNow(HOST_ID, "alice");
+        assertEquals(0L, zero.getMemAvailableBytes());
+        assertEquals(102400L, zero.getMemUsedBytes());
+        assertEquals(100.0, zero.getMemPct());
+        assertNull(zero.getSwapUsedBytes());
     }
 
     @Test

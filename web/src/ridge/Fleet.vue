@@ -3,7 +3,7 @@ import '@/styles/pages/dashboard.css'
 import '@/styles/pages/fleet.css'
 import HostSetupLink from '@/components/HostSetupLink.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import {ref,computed,watch} from 'vue'
+import {ref,shallowRef,computed,watch} from 'vue'
 import { positiveInt, useListQuery } from '@/composables/useListQuery'
 import {useRouter} from 'vue-router'
 import type {HostSummary,LiveSample} from '@/api/monitor'
@@ -27,7 +27,7 @@ const star=(id:number)=>{
 }
 const categories=[['all','主机总数','server'],['online','在线主机','circle-check'],['alarm','有告警','bell-ring'],['offline','离线主机','cloud-off'],['unknown','状态未知','circle-question-mark']]
 const query=ref(''),filter=ref('all'),group=ref<number|null>(null),onlyStar=ref(false),page=ref(1)
-const sort=ref<SortRule[]>([])
+const sort=shallowRef<SortRule[]>([])
 const keys=['cpu','mem','disk'] as const
 function order(k:Column){sort.value=cycle(sort.value,k)}
 function rank(k:Column){return sort.value.findIndex(r=>r.column===k)+1}
@@ -52,13 +52,25 @@ function searchMatch(h:HostSummary, term:string) {
   const asset = assetInfo.value.get(h.hostId)
   return [h.name,h.address,asset?.owner,asset?.env,asset?.tags].join(' ').toLowerCase().includes(term)
 }
-const context=computed(()=>props.rows.filter(h=>(group.value==null||members.value.has(h.hostId))&&(!onlyStar.value||favorites.value.has(h.hostId))))
-function matches(h:HostSummary,k:string){return k==='all'||(k==='alarm'?h.openAlerts>0:(pending.value.has(h.hostId)?'unknown':h.status)===k)}
+const context=computed(()=>group.value==null && !onlyStar.value ? props.rows :
+  props.rows.filter(h=>(group.value==null||members.value.has(h.hostId))&&(!onlyStar.value||favorites.value.has(h.hostId))))
+function statusOf(h:HostSummary){return pending.value.has(h.hostId)?'unknown':h.status}
+const counts=computed(()=>{
+  const totals:Record<string,number>={all:context.value.length,online:0,offline:0,unknown:0,alarm:0}
+  for(const h of context.value){
+    const state=statusOf(h)
+    if(state==='online'||state==='offline'||state==='unknown') totals[state]++
+    if(h.openAlerts>0) totals.alarm++
+  }
+  return totals
+})
 const list=computed(()=>{
  const s=query.value.trim().toLowerCase()
- const data=context.value.filter(h=>matches(h,filter.value)&&searchMatch(h,s))
- if(sort.value.length)data.sort((a,b)=>compareHosts(a,b,sort.value))
- return data
+ const state=filter.value
+ const order=sort.value
+ const rows=state==='all'&&!s ? context.value : context.value.filter(h=>
+   (state==='all'||(state==='alarm'?h.openAlerts>0:statusOf(h)===state))&&searchMatch(h,s))
+ return order.length ? rows.slice().sort((a,b)=>compareHosts(a,b,order)) : rows
 })
 const size=8
 const pages=computed(()=>Math.max(1,Math.ceil(list.value.length/size)))
@@ -96,7 +108,11 @@ function splitAddress(value:string){
    ? [value.slice(0,split),value.slice(split)] : [value,'']
 }
 function detail(id:number){void router.push({name:'host-detail',params:{id}})}
-function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{hour12:false}):'—'}
+const clock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
+function when(s:string|null){
+  const at = s ? Date.parse(s) : NaN
+  return Number.isFinite(at) ? clock.format(at) : '—'
+}
 </script>
 <template>
  <section class="rz-card rz-fleet" :class="{short,'host-board':!short,'with-owners':!short && !!ownership}" :aria-label="short ? undefined : '主机列表'">
@@ -105,7 +121,7 @@ function when(s:string|null){return s?new Date(s).toLocaleTimeString('zh-CN',{ho
    <div v-else class="fleet-filters" role="group" aria-label="监控状态">
     <button v-for="[k,t,i] in categories" :key="k" :aria-pressed="filter===k" :title="k==='alarm'?'有告警的主机数':t" :class="k"
       @click="filter=filter===k?'all':k">
-      <RIcon :name="i" :size="16"/><span>{{shortLabels[k]}}</span><strong>{{context.filter(h=>matches(h,k)).length}}</strong>
+      <RIcon :name="i" :size="16"/><span>{{shortLabels[k]}}</span><strong>{{counts[k]}}</strong>
     </button>
    </div>
    <div class="rz-actions">

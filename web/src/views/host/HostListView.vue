@@ -173,7 +173,9 @@ watch([directory, virtualHosts], ([el, enabled], _, onCleanup) => {
 }, { flush: 'post' })
 async function onHostKeydown(event: KeyboardEvent, host: Host) {
   if (!virtualHosts.value) return
-  const index = filteredHosts.value.findIndex(h => h.id === host.id)
+  const offset = visibleHosts.value.indexOf(host)
+  if (offset < 0) return
+  const index = hostWindowStart.value + offset
   let target: number
   if (event.key === 'ArrowDown') target = Math.min(index + 1, filteredHosts.value.length - 1)
   else if (event.key === 'ArrowUp') target = Math.max(index - 1, 0)
@@ -190,7 +192,8 @@ async function onHostKeydown(event: KeyboardEvent, host: Host) {
     hostScrollTop.value = el.scrollTop
   }
   await nextTick()
-  el.querySelector<HTMLButtonElement>(`[data-host-id="${filteredHosts.value[target]!.id}"]`)?.focus()
+  const row = filteredHosts.value[target]
+  if (row) el.querySelector<HTMLButtonElement>(`[data-host-id="${row.id}"]`)?.focus()
 }
 const selectedId = ref<number | null>(null)
 const selected = computed(() => filteredHosts.value.find(h => h.id === selectedId.value) ?? filteredHosts.value[0] ?? null)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RefreshProgress from '@/components/panel/RefreshProgress.vue'
 import ResourceHeading from "@/components/panel/ResourceHeading.vue"
-import { fmtNum } from '@/utils/format'
+import { fmtNum, quotaPct, quotaLevel } from '@/utils/format'
 import { toErrorText } from '@/api/http'
 import { computed, onMounted, ref } from 'vue'
 import {
@@ -44,18 +44,6 @@ function switchDays(d: 7 | 30) {
   if (days.value === d) return
   days.value = d
   load()
-}
-
-function quotaPct(used: number, limit: number): number {
-  if (!limit) return 0
-  return Math.min(100, Math.round((used / limit) * 100))
-}
-
-function quotaLevel(used: number, limit: number): string {
-  const pct = quotaPct(used, limit)
-  if (pct >= 95) return 'danger'
-  if (pct >= 80) return 'warn'
-  return 'ok'
 }
 
 /* ---------------- 趋势图 ---------------- */
@@ -382,33 +370,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.aa-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 16px 20px;
-  border: 1px solid var(--card-border);
-  border-radius: var(--r-md);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card)) 0%, var(--bg-card) 60%);
-  box-shadow: var(--shadow-card);
-}
-.aa-hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.aa-hero-ico {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 11px;
-  background: linear-gradient(135deg, var(--accent) 0%, #3b82f6 100%);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 14px rgb(0 94 235 / 0.22);
-}
-.aa-hero-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.aa-hero-title h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
-.aa-hero-left p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .aa-range-pill { padding: 2px 9px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--accent-border); color: var(--accent); font-size: 12px; font-weight: 500; }
 
 .aa-kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

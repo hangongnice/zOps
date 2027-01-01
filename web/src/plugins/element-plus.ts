@@ -20,7 +20,6 @@ import type { App } from 'vue'
 import { defineAsyncComponent } from 'vue'
 
 import { ElAlert } from 'element-plus/es/components/alert/index'
-import { ElBadge } from 'element-plus/es/components/badge/index'
 import { ElButton, ElButtonGroup } from 'element-plus/es/components/button/index'
 import { ElCard } from 'element-plus/es/components/card/index'
 import { ElCheckbox, ElCheckboxGroup } from 'element-plus/es/components/checkbox/index'
@@ -29,7 +28,6 @@ const ElDatePicker = defineAsyncComponent(async () => {
   await import('element-plus/es/components/date-picker/style/css')
   return (await import('element-plus/es/components/date-picker/index')).ElDatePicker
 })
-import { ElDescriptions, ElDescriptionsItem } from 'element-plus/es/components/descriptions/index'
 import { ElDialog } from 'element-plus/es/components/dialog/index'
 import { ElDivider } from 'element-plus/es/components/divider/index'
 import { ElDrawer } from 'element-plus/es/components/drawer/index'
@@ -41,7 +39,7 @@ import { ElInputNumber } from 'element-plus/es/components/input-number/index'
 // v-loading 是**指令**，不走 app.component 注册 —— 必须单独挂上，
 // 否则模板里的 v-loading 会静默失效（编译得过、页面不报错、遮罩永远不出现）。
 import { ElLoading } from 'element-plus/es/components/loading/index'
-import { ElOption, ElOptionGroup, ElSelect } from 'element-plus/es/components/select/index'
+import { ElOption, ElSelect } from 'element-plus/es/components/select/index'
 import { ElPagination } from 'element-plus/es/components/pagination/index'
 import { ElProgress } from 'element-plus/es/components/progress/index'
 import { ElPopover } from 'element-plus/es/components/popover/index'
@@ -57,7 +55,6 @@ const ElTableColumn = defineAsyncComponent(async () => {
 })
 import { ElTag } from 'element-plus/es/components/tag/index'
 import { ElTooltip } from 'element-plus/es/components/tooltip/index'
-import { ElUpload } from 'element-plus/es/components/upload/index'
 import { ElMessage as ElMessageApi } from 'element-plus/es/components/message/index'
 
 // 命令式 API：ElMessage / ElMessageBox 不进模板，单独导出供页面引用。
@@ -94,7 +91,6 @@ export { ElMessageBox } from 'element-plus/es/components/message-box/index'
  */
 const components = {
   ElAlert,
-  ElBadge,
   ElButton,
   ElButtonGroup,
   ElCard,
@@ -102,8 +98,6 @@ const components = {
   ElCheckboxGroup,
   ElConfigProvider,
   ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
   ElDialog,
   ElDivider,
   ElDrawer,
@@ -116,7 +110,6 @@ const components = {
   ElInput,
   ElInputNumber,
   ElOption,
-  ElOptionGroup,
   ElPagination,
   ElProgress,
   ElPopover,
@@ -129,7 +122,6 @@ const components = {
   ElTableColumn,
   ElTag,
   ElTooltip,
-  ElUpload,
 }
 
 export function installElementPlus(app: App) {

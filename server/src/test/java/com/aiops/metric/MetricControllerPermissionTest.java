@@ -78,6 +78,27 @@ class MetricControllerPermissionTest {
     }
 
     @Test
+    void selectedPointsUseImmediateRawPredecessorsEvenAcrossResets() {
+        loginAs("reader");
+        var rows = new java.util.ArrayList<HostMetric>();
+        for (long bytes : new long[]{0, 10, 20, 120, 145, 5}) {
+            var m = new HostMetric();
+            m.setCollectedAt(Instant.EPOCH.plusSeconds(rows.size()));
+            m.setNetRxBytes(bytes);
+            rows.add(m);
+        }
+        when(repo.findByHostIdAndCollectedAtAfterOrderByCollectedAtAsc(eq(3L), any())).thenReturn(rows);
+        var points = controller.series(3L, 6, 3, req).getData().points();
+        assertEquals(3, points.size());
+        assertEquals(Instant.EPOCH.toString(), points.getFirst().t());
+        assertEquals(Instant.EPOCH.plusSeconds(3).toString(), points.get(1).t());
+        assertEquals(100.0, points.get(1).rxRate());
+        assertEquals(Instant.EPOCH.plusSeconds(5).toString(), points.getLast().t());
+        org.junit.jupiter.api.Assertions.assertNull(points.getLast().rxRate());
+        verify(hostService).assertCanView(host, "reader");
+    }
+
+    @Test
     @DisplayName("未登录访问历史 / 设备 / 导出 / 设置 / 清空都是 401")
     void unauthenticatedIs401() {
         assertThrows(BizException.class, () -> controller.history(3L, null, null, null,

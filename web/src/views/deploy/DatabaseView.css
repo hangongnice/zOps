@@ -67,8 +67,9 @@
 .db-probe-warn { background: var(--warn-soft); border: 1px solid var(--warn-border); color: var(--warn-text); }
 
 /* 类型下拉选项行 */
-.db-opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 190px; }
-.db-opt-action { padding: 6px 14px 4px; border-top: 1px solid var(--border); }
+.db-opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.db-opt-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-opt-action { display: flex; justify-content: space-between; gap: 8px; }
 
 /* 服务未启动遮罩 + 凭据引导条 */
 .db-table-stage { position: relative; min-height: 200px; }

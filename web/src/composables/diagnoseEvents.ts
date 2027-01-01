@@ -1,4 +1,4 @@
-import { hostOutcomes, markUnconfirmed, receiptTarget, sameTool } from '@/utils/sessionHistory'
+import { decisionTarget, hostOutcomes, markUnconfirmed, receiptTarget, sameTool } from '@/utils/sessionHistory'
 import type { Ref } from 'vue'
 import type { UsageStat } from '@/api/agent'
 import type { MsgPayload } from '@/utils/sessionHistory'
@@ -91,11 +91,13 @@ export function applyToolCall(
   if (!ctx.admitTool(p, false)) return
   // 同一条命令会收到两条 ToolCall：开跑前一条（pending，只读/写未判定）、
   // 跑完一条（真实判定）。按 callId 原地更新，不能新建卡片，否则一次执行两张卡。
-  const existing = ctx.findTool(p.callId)
+  const index = p.toolName === 'exec_command' && p.pending === false ? receiptIndex(ctx.msgs.value) : null
+  const existing = index
+    ? decisionTarget(index.pending.get(p.callId), p.command, p.hostId, index.turn)
+    : ctx.findTool(p.callId)
+  if (index && existing === null) return
   const readOnly = p.pending ? undefined : p.readOnly
-  const lateDecision = p.toolName === 'exec_command' && p.pending === false
-    && existing?.unconfirmed && existing.readOnly == null
-  if (existing && (!existing.done || lateDecision) && sameTool(existing, p.toolName, p.command, p.hostId)) {
+  if (existing && (!existing.done || index) && sameTool(existing, p.toolName, p.command, p.hostId)) {
     existing.readOnly = readOnly
     existing.hostId = p.hostId
     if (p.command) existing.command = p.command
@@ -120,6 +122,45 @@ export function applyToolCall(
   })
 }
 
+// 诊断页追加消息，重新加载时替换数组；旧会话的索引随数组释放。
+const receipts = new WeakMap<Msg[], {
+  next: number
+  last?: Msg
+  pending: Map<string, Set<ToolMsg>>
+  turn: Set<ToolMsg>
+}>()
+
+function receiptIndex(messages: Msg[]) {
+  let index = receipts.get(messages)
+  if (!index || index.last !== messages[index.next - 1]) {
+    index = { next: 0, pending: new Map(), turn: new Set() }
+    receipts.set(messages, index)
+  }
+  while (index.next < messages.length) {
+    const msg = messages[index.next++]
+    index.last = msg
+    if (msg.kind === 'me' && !msg.queued) index.turn.clear()
+    if (msg.kind !== 'tool' || (msg.done && !msg.unconfirmed)) continue
+    if (!index.pending.has(msg.callId)) index.pending.set(msg.callId, new Set())
+    index.pending.get(msg.callId)!.add(msg)
+    index.turn.add(msg)
+  }
+  return index
+}
+
+function pendingReceipt(messages: Msg[], id: string, name: string) {
+  const index = receiptIndex(messages)
+  const group = index.pending.get(id)
+  if (!group) return
+  const tool = receiptTarget(group, id, name)
+  if (tool) {
+    group.delete(tool as ToolMsg)
+    index.turn.delete(tool as ToolMsg)
+    if (!group.size) index.pending.delete(id)
+  }
+  return tool
+}
+
 export function applyToolResult(
   ctx: DiagnoseEventCtx,
   p: {
@@ -138,7 +179,7 @@ export function applyToolResult(
   },
 ) {
   if (p.withoutCall || !ctx.admitTool(p, true)) return
-  const t = receiptTarget(ctx.msgs.value, p.callId, p.toolName)
+  const t = pendingReceipt(ctx.msgs.value, p.callId, p.toolName)
   if (t) {
     t.done = true
     t.unconfirmed = false

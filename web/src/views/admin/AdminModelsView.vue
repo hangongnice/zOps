@@ -4,7 +4,7 @@ import ProviderPicker from '@/components/settings/ProviderPicker.vue'
 import '@/styles/pages/system-models.css'
 import RefreshProgress from '@/components/panel/RefreshProgress.vue'
 import ResourceHeading from "@/components/panel/ResourceHeading.vue"
-import { fmtNum } from '@/utils/format'
+import { fmtNum, quotaPct, quotaLevel } from '@/utils/format'
 import { toErrorText } from '@/api/http'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from '@/plugins/element-plus'
@@ -48,18 +48,6 @@ async function load() {
   } finally {
     if (version === requestVersion) loading.value = false
   }
-}
-
-function quotaPct(used: number, limit: number): number {
-  if (!limit) return 0
-  return Math.min(100, Math.round((used / limit) * 100))
-}
-
-function quotaLevel(used: number, limit: number): string {
-  const pct = quotaPct(used, limit)
-  if (pct >= 95) return 'danger'
-  if (pct >= 80) return 'warn'
-  return 'ok'
 }
 
 const ownKeyCount = computed(
@@ -574,33 +562,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.am-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 16px 20px;
-  border: 1px solid var(--card-border);
-  border-radius: var(--r-md);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card)) 0%, var(--bg-card) 60%);
-  box-shadow: var(--shadow-card);
-}
-.am-hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.am-hero-ico {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 11px;
-  background: linear-gradient(135deg, var(--accent) 0%, #3b82f6 100%);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 14px rgb(0 94 235 / 0.22);
-}
-.am-hero-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.am-hero-title h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
-.am-hero-left p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .am-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .am-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted); font-size: 12px; font-weight: 500; }
 .am-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
@@ -700,11 +661,6 @@ onMounted(() => {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.status-row {
-  display: inline-flex;
-  gap: 6px;
-  flex: none;
-}
 
 .top-grid {
   display: grid;

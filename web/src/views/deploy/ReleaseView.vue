@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ReleasePackagePicker from './ReleasePackagePicker.vue'
-import { time, durationText, shortDigest, runTone, avatarChar } from './releasePresentation'
+import { time, durationText, shortDigest, runTone, avatarChar, bestCoveredProject } from './releasePresentation'
 import HostSetupLink from '@/components/HostSetupLink.vue'
 import { computed, nextTick, onBeforeUnmount, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { firstBy, groupBy } from '@/utils/rowIndex'
@@ -263,9 +263,8 @@ async function load(manual = false) {
       const projects = projectChoices.value
       if (entry.projectId && !projects.some(p => p.id === entry.projectId)) throw new Error('原静态 ZIP 项目已不可用')
       if (key !== appliedSiteEntry || !projects.some(p => p.id === selected.value)) {
-        const coverage = (id: string) => new Set(result.targets.filter(t => t.projectId === id && entry.members.includes(t.hostId)).map(t => t.hostId)).size
         const preferred = projects.find(p => p.id === (entry.projectId ?? selected.value))
-          ?? [...projects].sort((a,b) => coverage(b.id)-coverage(a.id))[0]
+          ?? bestCoveredProject(projects, result.targets, entry.members)
         selected.value = preferred?.id ?? ''
         if (preferred) tab.value = 'sites'
         appliedSiteEntry = key

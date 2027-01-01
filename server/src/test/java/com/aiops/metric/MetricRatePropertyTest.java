@@ -68,6 +68,16 @@ class MetricRatePropertyTest {
         }
     }
 
+    @Test void equalDeviceCountsCannotHideAReplacement() {
+        var first = row(0, 10, 20);
+        var next = row(10, 20, 30);
+        next.setNetJson(MetricSnapshots.netJson(Map.of("x", new long[]{20, 0}, "z", new long[]{30, 0})));
+        var query = service.normalize(Instant.EPOCH, Instant.EPOCH.plusSeconds(11), 2, null, null);
+        var last = service.points(List.of(first, next), query).getLast();
+        assertNull(last.rxRate());
+        assertNull(last.txRate());
+    }
+
     @Test void resetOnlyInvalidatesAffectedSeriesAndIntervalsMustBePositive() {
         var random = new Random(942);
         var all = service.normalize(Instant.EPOCH, Instant.EPOCH.plusSeconds(121), 2, null, null);

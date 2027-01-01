@@ -29,3 +29,23 @@ export function formatDateParts(d: Date = new Date()): { main: string; sub: stri
     sub: `${d.getFullYear()} · ${week}`,
   }
 }
+
+export function quotaPct(used: number, limit: number): number {
+  if (!limit) return 0
+  return Math.min(100, Math.round((used / limit) * 100))
+}
+
+export function quotaLevel(used: number, limit: number): string {
+  const pct = quotaPct(used, limit)
+  if (pct >= 95) return 'danger'
+  if (pct >= 80) return 'warn'
+  return 'ok'
+}
+
+export function timeText(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

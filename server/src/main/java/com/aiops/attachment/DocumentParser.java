@@ -94,8 +94,12 @@ public class DocumentParser {
         }
     }
 
+    boolean isStopping() {
+        return stopping.get() || Thread.currentThread().isInterrupted();
+    }
+
     private ParsedDocument parseIsolated(Path file, String name, long timeoutSeconds) {
-        if (stopping.get()) {
+        if (isStopping()) {
             return ParsedDocument.failed();
         }
         Path result = null;
@@ -113,20 +117,14 @@ public class DocumentParser {
             // 注册 worker 之后再检查一次停止/中断：shutdown 可能恰好发生在
             // 第一次 stopping 检查之后、activeWorker.set 之前，此时 shutdown()
             // 读到的是空引用，必须在这里把刚启动的 worker 终止掉。
-            if (stopping.get() || Thread.currentThread().isInterrupted()) {
+            if (isStopping()) {
                 log.info("文档解析器正在停止，终止刚注册的 worker");
-                worker.destroyForcibly();
-                try {
-                    worker.waitFor(5, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                terminateWorker(worker);
                 return ParsedDocument.failed();
             }
             if (!worker.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 log.warn("文档解析子进程超时（{}s），已强制终止", timeoutSeconds);
-                worker.destroyForcibly();
-                worker.waitFor(5, TimeUnit.SECONDS);
+                terminateWorker(worker);
                 return ParsedDocument.failed();
             }
             if (worker.exitValue() != 0) {
@@ -146,14 +144,7 @@ public class DocumentParser {
             return ParsedDocument.failed();
         } finally {
             if (worker != null) {
-                if (worker.isAlive()) {
-                    worker.destroyForcibly();
-                    try {
-                        worker.waitFor(5, TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                }
+                if (worker.isAlive()) terminateWorker(worker);
                 activeWorker.compareAndSet(worker, null);
             }
             if (result != null) {
@@ -163,6 +154,15 @@ public class DocumentParser {
                     // 临时结果文件清理失败不影响主流程。
                 }
             }
+        }
+    }
+
+    private static void terminateWorker(Process worker) {
+        worker.destroyForcibly();
+        try {
+            worker.waitFor(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

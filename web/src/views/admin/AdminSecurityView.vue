@@ -508,33 +508,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.as-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 16px 20px;
-  border: 1px solid var(--card-border);
-  border-radius: var(--r-md);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-card)) 0%, var(--bg-card) 60%);
-  box-shadow: var(--shadow-card);
-}
-.as-hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.as-hero-ico {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 11px;
-  background: linear-gradient(135deg, var(--accent) 0%, #3b82f6 100%);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 14px rgb(0 94 235 / 0.22);
-}
-.as-hero-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.as-hero-title h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
-.as-hero-left p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .as-hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .as-score-pill { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--success-soft); color: var(--success); }
 .as-score-pill.fair { background: var(--accent-soft); color: var(--accent); }

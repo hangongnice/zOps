@@ -79,11 +79,14 @@ public class MetricController {
         Instant after = Instant.now().minus(java.time.Duration.ofHours(hh));
         List<HostMetric> rows = repo.findByHostIdAndCollectedAtAfterOrderByCollectedAtAsc(hostId, after);
 
-        // 先在原始相邻样本上算速率，再做抽稀：否则抽稀点之间算出来的是区间平均，
-        // 会被误当成瞬时峰值。抽稀保留首点与最新点。
-        List<Point> all = new java.util.ArrayList<>(rows.size());
-        HostMetric prev = null;
-        for (HostMetric m : rows) {
+        // 只构造入选点，但速率仍与上一条原始记录作差，保留瞬时峰值。
+        int count = Math.min(rows.size(), limit);
+        if (!(rows instanceof java.util.RandomAccess)) rows = new java.util.ArrayList<>(rows);
+        List<Point> points = new java.util.ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int index = MetricHistoryService.sampleIndex(i, rows.size(), count);
+            HostMetric m = rows.get(index);
+            HostMetric prev = index == 0 ? null : rows.get(index - 1);
             Double rxRate = null;
             Double txRate = null;
             if (prev != null && prev.getCollectedAt() != null && m.getCollectedAt() != null) {
@@ -94,11 +97,9 @@ public class MetricController {
                     txRate = rate(prev.getNetTxBytes(), m.getNetTxBytes(), secs);
                 }
             }
-            all.add(new Point(m.getCollectedAt().toString(), m.getCpuPct(), m.getMemPct(),
+            points.add(new Point(m.getCollectedAt().toString(), m.getCpuPct(), m.getMemPct(),
                 m.getDiskPct(), m.getLoad1(), rxRate, txRate));
-            prev = m;
         }
-        List<Point> points = all.size() <= limit ? all : downsamplePoints(all, limit);
         // window.hours 保持旧接口的口径：回看几小时就是几小时（不做二次改写）
         return ApiResponse.ok(new MetricSeries(hostId, h.getName(), ResultWindow.of(hours, points.size()), points));
     }
@@ -259,28 +260,12 @@ public class MetricController {
 
     /** 等间距抽稀：保留首点与最新点，点数超过上限时按 (size-1)/(maxPoints-1) 取整。 */
     static List<HostMetric> downsample(List<HostMetric> rows, int maxPoints) {
-        if (rows.size() <= maxPoints) {
-            return rows;
-        }
-        List<HostMetric> out = new java.util.ArrayList<>(maxPoints);
-        for (int i = 0; i < maxPoints; i++) {
-            int index = (int) Math.round(i * (rows.size() - 1.0) / (maxPoints - 1));
-            out.add(rows.get(Math.min(rows.size() - 1, index)));
-        }
-        return out;
+        return MetricHistoryService.downsample(rows, maxPoints);
     }
 
     /** 对已算好速率的点做同样的首尾保留抽稀。 */
     static List<Point> downsamplePoints(List<Point> rows, int maxPoints) {
-        if (rows.size() <= maxPoints) {
-            return rows;
-        }
-        List<Point> out = new java.util.ArrayList<>(maxPoints);
-        for (int i = 0; i < maxPoints; i++) {
-            int index = (int) Math.round(i * (rows.size() - 1.0) / (maxPoints - 1));
-            out.add(rows.get(Math.min(rows.size() - 1, index)));
-        }
-        return out;
+        return MetricHistoryService.downsample(rows, maxPoints);
     }
 
     private SysUser operator(HttpServletRequest req) {

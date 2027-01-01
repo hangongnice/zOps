@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.regex.Pattern;
 
 /**
  * 主机指标采集。
@@ -52,6 +53,7 @@ public class MetricCollectService {
     public static final String KEY_METRIC_ENABLED = "ops.metric_enabled";
     /** 手动采集写审计时的固定类别；后台批量采集不逐条写审计。 */
     private static final String AUDIT_KIND_COLLECT = "主机指标采集";
+    private static final Pattern FIELDS = Pattern.compile("\\s+");
     /** 未单独设置保留期时的天数。 */
     public static final int RETENTION_DAYS = 7;
     @Value("${aiops.metric.startup-spread-ms:10000}")
@@ -368,7 +370,8 @@ public class MetricCollectService {
         boolean hasMeasurements() {
             return cpuPct != null || memPct != null || diskPct != null
                 || load1 != null || load5 != null || load15 != null
-                || memTotalBytes != null || diskTotalBytes != null
+                || memTotalBytes != null || memAvailableBytes != null || swapTotalBytes != null
+                || diskTotalBytes != null
                 || netRxBytes != null || !net.isEmpty() || !disk.isEmpty();
         }
     }
@@ -392,14 +395,12 @@ public class MetricCollectService {
     public static Sample parse(String stdout) {
         Map<String, List<String>> sec = sections(stdout);
         Double cpu = cpuPct(first(sec, "CPU1"), first(sec, "CPU2"));
-        List<String> memLines = sec.getOrDefault("MEM", List.of());
-        Double mem = memPct(memLines);
+        Memory memory = memory(sec.getOrDefault("MEM", List.of()));
         Double disk = diskPct(first(sec, "DISK"));
         String loadLine = first(sec, "LOAD");
-        Double load = load1(loadLine);
+        String[] load = loadLine == null ? new String[0] : FIELDS.split(loadLine, 4);
         var network = MetricDeviceParsers.network(sec.getOrDefault("NET", List.of()));
         long[] net = network.totals();
-        long[] memB = memBytes(memLines);
         long[] diskB = dfBytes(first(sec, "DISKB"));
         String model = first(sec, "CPUMODEL");
 
@@ -411,12 +412,11 @@ public class MetricCollectService {
         long[] diskTotals = diskDevices.isEmpty()
             ? null : MetricDeviceParsers.diskTotals(diskDevices);
 
-        return new Sample(cpu, mem, disk, load,
+        return new Sample(cpu, memory.percent(), disk, loadN(load, 0),
             net == null ? null : net[0], net == null ? null : net[1],
-            loadN(loadLine, 1), loadN(loadLine, 2),
-            memB == null ? null : memB[0], memB == null ? null : memB[1],
-            memB == null ? null : memB[2], memB == null ? null : memB[3],
-            memB == null ? null : memB[4],
+            loadN(load, 1), loadN(load, 2),
+            memory.total(), used(memory.total(), memory.available()), memory.available(),
+            memory.swapTotal(), used(memory.swapTotal(), memory.swapFree()),
             diskB == null ? null : diskB[0], diskB == null ? null : diskB[1],
             model == null ? null : model.trim(),
             intOf(first(sec, "CPUCORES")),
@@ -466,7 +466,7 @@ public class MetricCollectService {
     }
 
     private static long[] cpuFields(String line) {
-        String[] p = line.trim().split("\\s+");
+        String[] p = FIELDS.split(line.trim());
         if (p.length < 6 || !"cpu".equals(p[0])) {
             return null;
         }
@@ -481,30 +481,42 @@ public class MetricCollectService {
         return v;
     }
 
-    /** MemTotal / MemAvailable（kB）；用 available 而不是 free，buff/cache 不算真占用。 */
+    private record Memory(Long total, Long available, Long swapTotal, Long swapFree) {
+        Double percent() {
+            if (total == null || total <= 0 || available == null) return null;
+            return clamp100(100.0 * (total - available) / total);
+        }
+    }
+
     static Double memPct(List<String> lines) {
-        Long total = null;
-        Long avail = null;
+        return memory(lines).percent();
+    }
+
+    private static Long used(Long total, Long available) {
+        return total == null || available == null ? null : Math.max(0, total - available);
+    }
+
+    // 缺少可用量时保留总量，不能据此推断已用量或补零。
+    private static Memory memory(List<String> lines) {
+        Long total = null, available = null, swapTotal = null, swapFree = null;
         for (String line : lines) {
-            String[] p = line.split(":");
-            if (p.length < 2) {
-                continue;
-            }
-            String value = p[1].trim().split("\\s+")[0];
+            int colon = line.indexOf(':');
+            if (colon < 0) continue;
             try {
-                if ("MemTotal".equals(p[0].trim())) {
-                    total = Long.parseLong(value);
-                } else if ("MemAvailable".equals(p[0].trim())) {
-                    avail = Long.parseLong(value);
+                long kb = Long.parseLong(FIELDS.split(line.substring(colon + 1).trim(), 2)[0]);
+                if (kb < 0 || kb > Long.MAX_VALUE / 1024) continue;
+                long bytes = kb * 1024;
+                switch (line.substring(0, colon).trim()) {
+                    case "MemTotal" -> total = bytes;
+                    case "MemAvailable" -> available = bytes;
+                    case "SwapTotal" -> swapTotal = bytes;
+                    case "SwapFree" -> swapFree = bytes;
                 }
             } catch (NumberFormatException ignored) {
-                // 某些精简系统会缺字段，缺一项就整体算不出来
+                // 一项损坏不影响其余实测值。
             }
         }
-        if (total == null || total <= 0 || avail == null) {
-            return null;
-        }
-        return clamp100(100.0 * (total - avail) / total);
+        return new Memory(total, available, swapTotal, swapFree);
     }
 
     /** df -P 末列形如 "/dev/sda1 41152736 123 26700000 32% /"。 */
@@ -512,7 +524,7 @@ public class MetricCollectService {
         if (line == null || line.isBlank()) {
             return null;
         }
-        for (String token : line.trim().split("\\s+")) {
+        for (String token : FIELDS.split(line.trim())) {
             if (token.endsWith("%")) {
                 try {
                     return clamp100(Double.parseDouble(token.substring(0, token.length() - 1)));
@@ -524,28 +536,11 @@ public class MetricCollectService {
         return null;
     }
 
-    static Double load1(String line) {
-        if (line == null || line.isBlank()) {
-            return null;
-        }
+    private static Double loadN(String[] fields, int index) {
+        if (index >= fields.length) return null;
         try {
-            return Double.parseDouble(line.trim().split("\\s+")[0]);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    /** /proc/loadavg 的前三个值是 1 / 5 / 15 分钟平均负载，按序号取。 */
-    static Double loadN(String line, int index) {
-        if (line == null || line.isBlank()) {
-            return null;
-        }
-        String[] p = line.trim().split("\\s+");
-        if (p.length <= index) {
-            return null;
-        }
-        try {
-            return Double.parseDouble(p[index]);
+            double value = Double.parseDouble(fields[index]);
+            return Double.isFinite(value) ? value : null;
         } catch (NumberFormatException e) {
             return null;
         }
@@ -559,51 +554,12 @@ public class MetricCollectService {
         }
     }
 
-    /**
-     * /proc/meminfo 的 MemTotal / MemAvailable / SwapTotal / SwapFree（kB）换算成字节。
-     * 返回 {总量, 已用, 可用, Swap 总量, Swap 已用}；缺 MemTotal 就整体算不出来。
-     */
-    static long[] memBytes(List<String> lines) {
-        Long total = null;
-        Long avail = null;
-        Long swapTotal = null;
-        Long swapFree = null;
-        for (String line : lines) {
-            String[] p = line.split(":");
-            if (p.length < 2) {
-                continue;
-            }
-            String key = p[0].trim();
-            String value = p[1].trim().split("\\s+")[0];
-            try {
-                long kb = Long.parseLong(value);
-                switch (key) {
-                    case "MemTotal" -> total = kb;
-                    case "MemAvailable" -> avail = kb;
-                    case "SwapTotal" -> swapTotal = kb;
-                    case "SwapFree" -> swapFree = kb;
-                    default -> { /* 别的行不关心 */ }
-                }
-            } catch (NumberFormatException ignored) {
-                // 缺一项就只用已有的，不整体作废
-            }
-        }
-        if (total == null) {
-            return null;
-        }
-        long usedKb = avail == null ? total : Math.max(0, total - avail);
-        long swapKb = swapTotal == null ? 0 : swapTotal;
-        long swapUsedKb = swapFree == null ? 0 : Math.max(0, swapKb - swapFree);
-        return new long[]{total * 1024, usedKb * 1024,
-            (avail == null ? 0 : avail) * 1024, swapKb * 1024, swapUsedKb * 1024};
-    }
-
     /** df -P -B1 的一行：文件系统 总量 已用 可用 百分比 挂载点，单位字节。 */
     static long[] dfBytes(String line) {
         if (line == null || line.isBlank()) {
             return null;
         }
-        String[] p = line.trim().split("\\s+");
+        String[] p = FIELDS.split(line.trim());
         if (p.length < 4) {
             return null;
         }
@@ -619,6 +575,7 @@ public class MetricCollectService {
     }
 
     private static Double clamp100(double v) {
+        if (!Double.isFinite(v)) return null;
         if (v < 0) {
             return 0.0;
         }

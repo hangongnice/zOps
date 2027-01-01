@@ -673,6 +673,17 @@ async function run(width, height, night, full = false) {
         return ok({ ...session, ...body, id: 12 })
       case '/agent/sessions/11':
         return ok(session)
+      case '/agent/sessions/11/pending-approval':
+        return ok(null)
+      case '/agent/sessions/11/stream-ticket':
+        return ok({ ticket: 'audit-only' })
+      case '/agent/sessions/11/stream':
+        assert.equal(u.searchParams.get('ticket'), 'audit-only')
+        session.events[1].data.auditUnconfirmed = true
+        return r.fulfill({
+          headers, contentType: 'text/event-stream',
+          body: 'id:83\nevent:ToolResult\ndata:' + JSON.stringify(session.events[1].data) + '\n\n'
+        })
       case '/agent/sessions/12':
         return ok({
           ...session,
@@ -1104,6 +1115,49 @@ async function run(width, height, night, full = false) {
       const r = el.getBoundingClientRect()
       return r.width >= 44 && r.height >= 44 && r.bottom <= innerHeight
     })))
+    if (process.env.AUDIT_ONLY) {
+      const result = session.events[1].data
+      result.auditUnconfirmed = true
+      await click(/网关磁盘增长排查/)
+      const card = page.locator('.tool-step')
+      const warning = page.locator('.chat-flow .chip.warn').filter({ hasText: '审计记录写入未确认' })
+      const mode = async label => {
+        await click('思考强度')
+        await click(label)
+        await click('完成')
+      }
+      const reload = async () => {
+        await click('更多会话操作')
+        await click('刷新当前页面')
+      }
+      await warning.waitFor()
+      assert.match(await warning.innerText(), /勿重复执行/)
+      assert.match(await card.locator('summary').innerText(), /执行完成/)
+      assert.equal(await card.getAttribute('open'), null)
+      await shot('audit-standard')
+      await mode('精简')
+      await warning.waitFor()
+      assert.equal(await card.count(), 0)
+      await shot('audit-compact')
+      await mode('详细')
+      await check('退出码 0')
+      await warning.waitFor()
+      Object.assign(result, { ok: false, exitCode: 7, auditUnconfirmed: false })
+      await reload()
+      await check('退出码 7')
+      assert.equal(await warning.count(), 0)
+      session.running = true
+      await reload()
+      await page.locator('.running-line').filter({ hasText: '审计记录写入未确认' }).waitFor()
+      await warning.waitFor()
+      assert.match(await card.locator('summary').innerText(), /失败/)
+      await check('退出码 7')
+      assert(await warning.evaluate(el => el.scrollWidth <= el.clientWidth))
+      assert(!reqs.some(p => p.endsWith('/chat')))
+      await shot('audit-live')
+      console.log(width, 'audit warning: standard, compact, detailed, SSE, exit codes 0/7 OK')
+      return
+    }
     if (process.env.AVATAR_ONLY) {
       const [first, second] = await page.evaluate(() => ['#2057cb','#09836d'].map(color => {
         const canvas = document.createElement('canvas')

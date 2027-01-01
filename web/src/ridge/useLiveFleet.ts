@@ -10,8 +10,10 @@ export function useLiveFleet(paused: Ref<boolean>) {
   const end = ref(0)
   const trend = computed(() => liveTrend(samples.value))
   const history = computed(() => byHost(samples.value))
-  const latest = computed(() => Math.max(0, ...(summary.value?.hosts ?? [])
-    .map(h => h.collectedAt ? Date.parse(h.collectedAt) : 0)))
+  const latest = computed(() => summary.value?.hosts?.reduce((max, h) => {
+    const at = h.collectedAt ? Date.parse(h.collectedAt) : 0
+    return at > max ? at : max
+  }, 0) ?? 0)
   const stamp = computed(() => latest.value ? new Date(latest.value).toLocaleTimeString('zh-CN', { hour12: false }) : '')
   const current = computed(() => !!trend.value.length &&
     end.value - Date.parse(trend.value[trend.value.length - 1].at) <= gapMs &&

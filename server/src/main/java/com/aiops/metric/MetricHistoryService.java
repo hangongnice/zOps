@@ -101,9 +101,12 @@ public class MetricHistoryService {
     }
 
     private record Parsed(HostMetric row, Map<String, long[]> net, Map<String, long[]> disk) { }
-    private static Parsed parseSample(HostMetric row) {
-        return new Parsed(row, MetricSnapshots.parseNet(row.getNetJson()), MetricSnapshots.parseDisk(row.getDiskJson()));
+    // null 表示导出未请求这类指标，空映射表示旧记录需尝试累计值回退。
+    private static Parsed parseSample(HostMetric row, boolean net, boolean disk) {
+        return new Parsed(row, net ? MetricSnapshots.parseNet(row.getNetJson()) : null,
+            disk ? MetricSnapshots.parseDisk(row.getDiskJson()) : null);
     }
+
     private static Point point(Parsed prev, Parsed current, Query q) {
         HostMetric m = current.row();
         Double[] r = rates(prev, current, q);
@@ -139,9 +142,7 @@ public class MetricHistoryService {
             for (HostMetric row : page) {
                 if (count >= snapshot.count()) throw new BizException(409, "监控历史在读取时发生变化，请重新查询");
                 if (entityManager != null && entityManager.contains(row)) entityManager.detach(row);
-                Parsed current = new Parsed(row,
-                    net ? MetricSnapshots.parseNet(row.getNetJson()) : Map.of(),
-                    disk ? MetricSnapshots.parseDisk(row.getDiskJson()) : Map.of());
+                Parsed current = parseSample(row, net, disk);
                 consumer.accept(current, previous, count++);
                 previous = current;
                 cursor = row.getCollectedAt();
@@ -154,16 +155,16 @@ public class MetricHistoryService {
     /** 曲线按固定窗口分批读取，保留与旧版一致的等间距点。 */
     public Series series(Host host, Query q) {
         Snapshot snapshot = snapshot(host, q, false);
-        List<Point> selected = new ArrayList<>();
         var nets = new java.util.LinkedHashSet<String>();
         var disks = new java.util.LinkedHashSet<String>();
         int wanted = Math.min(snapshot.count(), q.maxPoints());
+        List<Point> selected = new ArrayList<>(wanted);
         try {
             forEachSample(host, q, snapshot, true, true, (current, previous, index) -> {
                 nets.addAll(current.net().keySet());
                 disks.addAll(current.disk().keySet());
                 if (selected.size() < wanted) {
-                    int expected = wanted <= 1 ? 0 : (int) Math.round(selected.size() * (snapshot.count() - 1.0) / (wanted - 1));
+                    int expected = sampleIndex(selected.size(), snapshot.count(), wanted);
                     if (index == expected) selected.add(point(previous, current, q));
                 }
             });
@@ -177,7 +178,7 @@ public class MetricHistoryService {
         List<Point> out = new ArrayList<>(rows.size());
         Parsed prev = null;
         for (HostMetric m : rows) {
-            Parsed current = parseSample(m);
+            Parsed current = parseSample(m, true, true);
             out.add(point(prev, current, q));
             prev = current;
         }
@@ -186,8 +187,8 @@ public class MetricHistoryService {
 
     /** {rxRate, txRate, diskReadRate, diskWriteRate, diskReadIops, diskWriteIops} */
     private static Double[] rates(Parsed prevSample, Parsed curSample, Query q) {
-        Double[] out = new Double[]{null, null, null, null, null, null};
-        if (prevSample == null) return out;
+        Double[] out = new Double[6];
+        if (prevSample == null || (curSample.net() == null && curSample.disk() == null)) return out;
         HostMetric prev = prevSample.row();
         HostMetric cur = curSample.row();
         if (prev.getCollectedAt() == null || cur.getCollectedAt() == null) {
@@ -209,18 +210,18 @@ public class MetricHistoryService {
          *
          * 只有两侧都没有设备快照（迁移前的老记录）时才退回旧口径：累计总数作差。
          */
-        if (ALL.equals(q.network())) {
+        if (netCur != null && ALL.equals(q.network())) {
             out[0] = aggregateRate(netPrev, netCur, 0, secs,
                 prev.getNetRxBytes(), cur.getNetRxBytes());
             out[1] = aggregateRate(netPrev, netCur, 1, secs,
                 prev.getNetTxBytes(), cur.getNetTxBytes());
-        } else {
+        } else if (netCur != null) {
             // 选单设备只要求这块设备两边都在、计数没回退；新增别的网卡不该断掉它的曲线
             out[0] = MetricDeviceParsers.rate(netPrev, netCur, q.network(), 0, secs);
             out[1] = MetricDeviceParsers.rate(netPrev, netCur, q.network(), 1, secs);
         }
 
-        if (ALL.equals(q.disk())) {
+        if (diskCur != null && ALL.equals(q.disk())) {
             out[2] = aggregateRate(diskPrev, diskCur, 0, secs,
                 prev.getDiskReadBytes(), cur.getDiskReadBytes());
             out[3] = aggregateRate(diskPrev, diskCur, 1, secs,
@@ -229,7 +230,7 @@ public class MetricHistoryService {
                 prev.getDiskReads(), cur.getDiskReads());
             out[5] = aggregateRate(diskPrev, diskCur, 3, secs,
                 prev.getDiskWrites(), cur.getDiskWrites());
-        } else {
+        } else if (diskCur != null) {
             out[2] = MetricDeviceParsers.rate(diskPrev, diskCur, q.disk(), 0, secs);
             out[3] = MetricDeviceParsers.rate(diskPrev, diskCur, q.disk(), 1, secs);
             out[4] = MetricDeviceParsers.rate(diskPrev, diskCur, q.disk(), 2, secs);
@@ -248,7 +249,8 @@ public class MetricHistoryService {
         if (prev.isEmpty() && cur.isEmpty()) {
             return rate(legacyPrev, legacyCur, seconds);
         }
-        if (!MetricSnapshots.sameDevices(prev, cur)) {
+        // 数量一致后由下方逐项 get 检查同名设备，无需再次遍历全部键。
+        if (prev.size() != cur.size()) {
             return null;
         }
         double delta = 0;
@@ -275,14 +277,15 @@ public class MetricHistoryService {
     }
 
     /** 与旧接口一致的等间距抽稀：保留首点与最新点。 */
-    static List<Point> downsample(List<Point> rows, int maxPoints) {
-        if (rows.size() <= maxPoints) {
-            return rows;
-        }
-        List<Point> out = new ArrayList<>(maxPoints);
+    static int sampleIndex(int i, int size, int count) {
+        return count <= 1 ? 0 : (int) Math.round(i * (size - 1.0) / (count - 1));
+    }
+
+    static <T> List<T> downsample(List<T> rows, int maxPoints) {
+        if (rows.size() <= maxPoints) return rows;
+        List<T> out = new ArrayList<>(maxPoints);
         for (int i = 0; i < maxPoints; i++) {
-            int index = (int) Math.round(i * (rows.size() - 1.0) / (maxPoints - 1));
-            out.add(rows.get(Math.min(rows.size() - 1, index)));
+            out.add(rows.get(sampleIndex(i, rows.size(), maxPoints)));
         }
         return out;
     }
@@ -475,14 +478,16 @@ public class MetricHistoryService {
             writer.write("\"" + jsonEscape(opts.metrics().get(i)) + "\"");
         }
         writer.write("],\"points\":[");
+        StringBuilder sb = new StringBuilder(256);
         source.read(null, (p, at, index) -> {
             if (index > 0) writer.write(',');
-            StringBuilder sb = new StringBuilder(256).append("{\"t\":\"").append(p.t()).append('"');
-            if (opts.metrics().contains("cpu")) sb.append(",\"cpu\":").append(jsonNum(p.cpu()));
-            if (opts.metrics().contains("mem")) sb.append(",\"mem\":").append(jsonNum(p.mem()));
-            if (opts.metrics().contains("load")) sb.append(",\"load1\":").append(jsonNum(p.load1())).append(",\"load5\":").append(jsonNum(p.load5())).append(",\"load15\":").append(jsonNum(p.load15()));
-            if (opts.metrics().contains("disk")) sb.append(",\"diskReadRate\":").append(jsonNum(p.diskReadRate())).append(",\"diskWriteRate\":").append(jsonNum(p.diskWriteRate())).append(",\"diskReadIops\":").append(jsonNum(p.diskReadIops())).append(",\"diskWriteIops\":").append(jsonNum(p.diskWriteIops()));
-            if (opts.metrics().contains("network")) sb.append(",\"rxRate\":").append(jsonNum(p.rxRate())).append(",\"txRate\":").append(jsonNum(p.txRate()));
+            sb.setLength(0);
+            sb.append("{\"t\":\"").append(p.t()).append('"');
+            if (opts.metrics().contains("cpu")) sb.append(",\"cpu\":").append(p.cpu());
+            if (opts.metrics().contains("mem")) sb.append(",\"mem\":").append(p.mem());
+            if (opts.metrics().contains("load")) sb.append(",\"load1\":").append(p.load1()).append(",\"load5\":").append(p.load5()).append(",\"load15\":").append(p.load15());
+            if (opts.metrics().contains("disk")) sb.append(",\"diskReadRate\":").append(p.diskReadRate()).append(",\"diskWriteRate\":").append(p.diskWriteRate()).append(",\"diskReadIops\":").append(p.diskReadIops()).append(",\"diskWriteIops\":").append(p.diskWriteIops());
+            if (opts.metrics().contains("network")) sb.append(",\"rxRate\":").append(p.rxRate()).append(",\"txRate\":").append(p.txRate());
             writer.write(sb.append('}').toString());
         });
         writer.write("]}");
@@ -552,10 +557,6 @@ public class MetricHistoryService {
         return v;
     }
 
-
-    private static String jsonNum(Double v) {
-        return v == null ? "null" : String.valueOf(v);
-    }
 
     /** 只转义 JSON 必需的字符，避免设备名/主机名里的引号破坏结构。 */
     static String jsonEscape(String raw) {

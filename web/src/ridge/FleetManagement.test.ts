@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import type { Host } from '@/api/host'
+import type { HostGroup } from '@/api/hostGroup'
 import type { HostSummary } from '@/api/monitor'
 import Fleet from './Fleet.vue'
 
@@ -17,6 +18,39 @@ const assets = rows.map(({hostId}) => ({
   id: hostId, owner: hostId <= 2 ? '林澈' : '苏言', env: hostId === 1 ? '生产' : '测试',
   tags: hostId === 2 ? 'backup,west' : '', hostKeyFp: 'test-only',
 } as Host))
+
+it('资源组内状态计数独立于搜索，指纹与告警变更后重新计算', async () => {
+  const groups = [{id:1,name:'测试组',hostIds:[1,2]}] as HostGroup[]
+  const page = mount(Fleet, {props:{rows,assets,groups},global})
+  const totals = () => page.findAll('.fleet-filters strong').map(node => Number(node.text()))
+  await page.get('[aria-label="选择资源组"]').setValue('1')
+  expect(totals()).toEqual([2,1,1,1,0])
+  await page.get('input[type=search]').setValue('node-2')
+  expect(totals()).toEqual([2,1,1,1,0])
+  await page.setProps({assets:assets.map(h=>h.id===1?{...h,hostKeyFp:''}:h)})
+  expect(totals()).toEqual([2,0,1,1,1])
+  await page.setProps({rows:rows.map(h=>({...h,openAlerts:0}))})
+  expect(totals()).toEqual([2,0,0,1,1])
+  await page.get('.fleet-filters .unknown').trigger('click')
+  expect(page.findAll('.record')).toHaveLength(0)
+  await page.get('input[type=search]').setValue('')
+  expect(page.get('.record').text()).toContain('node-1')
+})
+
+it('名称按中文数字排序并在第三次点击后恢复原始顺序', async () => {
+  const names=['主机10','主机2','主机02','主机1']
+  const input=names.map((name,i)=>({...rows[i],name}))
+  const page=mount(Fleet,{props:{rows:input},global})
+  const displayed=()=>page.findAll('.host-name').map(node=>node.text())
+  const sort=page.get('.heading button')
+  await sort.trigger('click')
+  expect(displayed()).toEqual(['主机1','主机2','主机02','主机10'])
+  await sort.trigger('click')
+  expect(displayed()).toEqual(['主机10','主机2','主机02','主机1'])
+  await sort.trigger('click')
+  expect(displayed()).toEqual(names)
+  expect(input.map(h=>h.name)).toEqual(names)
+})
 
 it('按负责人、环境、标签搜索，支持告警组合和再次点击取消', async () => {
   const page = mount(Fleet, { props: { rows, assets }, global })
@@ -54,6 +88,8 @@ it('无监控数据时保留资产语义，过期的采集时间单独标识', a
   expect(page.text()).not.toContain('暂无可管理的主机')
   await page.setProps({ rows: [{ ...rows[0]!, stale: true, collectedAt: '2026-12-26T00:00:00Z' }] })
   expect(page.get('time').text()).toContain('数据过期')
+  await page.setProps({ rows: [{ ...rows[0]!, collectedAt: 'invalid' }] })
+  expect(page.get('time').text()).toBe('—')
 })
 
 it('总览保留全部主机供滚动浏览，隐藏主机管理专属工具栏和翻页', () => {

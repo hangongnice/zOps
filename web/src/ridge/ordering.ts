@@ -1,6 +1,7 @@
 import type {HostSummary} from '@/api/monitor'
 export type Column='cpu'|'mem'|'disk'|'name'
 export type SortRule={column:Column;asc:boolean}
+const compareNames = new Intl.Collator('zh', {numeric:true}).compare
 export function cycle(list:SortRule[],column:Column){
  const previous=list.find(r=>r.column===column)
  const remaining=list.filter(r=>r.column!==column)
@@ -14,7 +15,7 @@ export function compareHosts(a:HostSummary,b:HostSummary,order:SortRule[]){
   const left=a[rule.column],right=b[rule.column]
   if(left===right)continue
   if(left==null||right==null)return left==null?1:-1
-  const diff=typeof left==='string'?left.localeCompare(String(right),'zh',{numeric:true}):left-Number(right)
+  const diff=typeof left==='string'?compareNames(left,String(right)):left-Number(right)
   if(diff)return (rule.asc?1:-1)*diff
  }
  return 0

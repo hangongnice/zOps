@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { timeText } from '@/utils/format'
 import RefreshProgress from '@/components/panel/RefreshProgress.vue'
 import { priorityText } from '@/utils/alertPriority'
 import { computed, ref, watch } from 'vue'
@@ -313,14 +314,6 @@ function pct(v: number | null | undefined): string {
 
 function fmt(v: number | null | undefined, digits = 1): string {
   return v === null || v === undefined ? '—' : v.toFixed(digits)
-}
-
-function timeText(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 /** 给屏幕阅读器和图表下方的可见摘要用：时间范围 + 最新值。 */

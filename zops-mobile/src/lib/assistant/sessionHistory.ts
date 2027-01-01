@@ -85,6 +85,7 @@ export type MsgPayload =
       errorMessage: string
       done: boolean
       cancelled?: boolean
+      auditUnconfirmed?: boolean
       hostId?: number | null
       /**
        * 护栏判定的性质：true=只读命令，false=写操作。
@@ -119,122 +120,233 @@ export interface StoredRemediation {
 }
 type Tool = Extract<MsgPayload, { kind: 'tool' }>
 
+function readStoredJson(text: unknown): unknown {
+  if (typeof text !== 'string') return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function newTool(id: unknown, name: unknown, args: Record<string, unknown>): Tool | undefined {
+  try {
+    return {
+      kind: 'tool',
+      callId: String(id || ''),
+      name: String(name || ''),
+      command: String(args.command || ''),
+      purpose: String(args.purpose || ''),
+      hostId: args.hostId == null ? null : Number(args.hostId),
+      done: false,
+      ok: false,
+      exitCode: null,
+      execMs: 0,
+      stdout: '',
+      stderr: '',
+      errorMessage: ''
+    }
+  } catch {
+    // 合法 JSON 的字段也可能无法转成字符串或数字，只丢弃当前项。
+    return undefined
+  }
+}
+
+function compatible(tool: Tool, { name, command, hostId }: Tool) {
+  return (!name || !tool.name || tool.name === name) &&
+    (!command || !tool.command || tool.command === command) &&
+    (hostId == null || tool.hostId == null || tool.hostId === hostId)
+}
+
+function unconfirmed(tool: Tool, cancelled = false) {
+  if (tool.done) return
+  tool.done = true
+  if (cancelled) tool.cancelled = true
+  tool.errorMessage = cancelled ? '任务已停止，执行结果未确认' : '执行结果未确认，请核对实际状态'
+}
+
+function append(groups: Map<string, Tool[]>, key: string, tool: Tool) {
+  const list = groups.get(key)
+  if (list) list.push(tool)
+  else groups.set(key, [tool])
+}
+
+// 消息和事件可能各自缺段。只合并双向唯一匹配的调用，缺失的命令视为通配。
+function uniqueCall(tools: Tool[]) {
+  const commands = new Map<string, Tool[]>()
+  for (const tool of tools) append(commands, tool.command, tool)
+  return (query: Tool) => {
+    let found: Tool | undefined
+    const lists = query.command ? [commands.get(query.command), commands.get('')] : [tools]
+    for (const list of lists) {
+      for (const tool of list || []) {
+        if (!compatible(tool, query)) continue
+        if (found) return
+        found = tool
+      }
+    }
+    return found
+  }
+}
+
 export function restoreSessionHistory(
   messages: Array<Record<string, unknown>>,
   events: StoredEvent[] = [],
   remediations: StoredRemediation[] = [],
   materialOnly = false
 ): MsgPayload[] {
-  const tools = new Map<string, Tool>()
-  const callsByMessage = new Map<Record<string, unknown>, string[]>()
-  for (const message of messages) {
-    if (!message.toolCallsJson) continue
-    try {
-      const calls = JSON.parse(String(message.toolCallsJson)) as Array<{
-        id: string
-        function?: { name?: string; arguments?: string | Record<string, unknown> }
-      }>
-      const ids: string[] = []
-      for (const call of calls) {
-        const args =
-          typeof call.function?.arguments === 'string'
-            ? JSON.parse(call.function.arguments)
-            : call.function?.arguments || {}
-        const hostId = args.hostId == null ? null : Number(args.hostId)
-        tools.set(call.id, {
-          kind: 'tool',
-          callId: call.id,
-          name: call.function?.name || '',
-          command: String(args.command || ''),
-          purpose: String(args.purpose || ''),
-          hostId,
-          done: false,
-          ok: false,
-          exitCode: null,
-          execMs: 0,
-          stdout: '',
-          stderr: '',
-          errorMessage: ''
-        })
-        ids.push(call.id)
-      }
-      callsByMessage.set(message, ids)
-    } catch {
-      /* 旧记录格式损坏时保留其他消息 */
+  const waiting = new Map<string, Tool[]>()
+  function take(id: string, name: string) {
+    const list = waiting.get(id)
+    if (!list) return
+    if (list.length === 1) {
+      const tool = list[0]
+      if (name && tool.name && tool.name !== name) return
+      waiting.delete(id)
+      return tool
     }
+    const matches = name ? list.filter(t => !t.name || t.name === name) : list
+    if (!matches.length) return
+    if (matches.length === 1) return list.splice(list.indexOf(matches[0]), 1)[0]
+    // 回执无法区分同名旧调用。保留两个候选证明歧义，另留最新调用接收迟到的判定。
+    const counts = new Map<string, number>()
+    for (const tool of matches) unconfirmed(tool)
+    waiting.set(id, list.filter((tool, i) => {
+      if (!tool.done || i === list.length - 1) return true
+      const count = counts.get(tool.name) || 0
+      if (count === 2) return false
+      counts.set(tool.name, count + 1)
+      return true
+    }))
   }
+
+  const declarations = new Map<string, Tool[]>()
+  const callsByMessage = new Map<Record<string, unknown>, Tool[]>()
   for (const message of messages) {
-    if (message.role !== 'tool') continue
-    const tool = tools.get(String(message.toolCallId || ''))
-    if (!tool) continue
-    const text = String(message.content || '')
-    const code = /退出码[：:]\s*(-?\d+)/.exec(text)
-    tool.done = true
-    tool.exitCode = code ? Number(code[1]) : null
-    tool.ok = tool.exitCode === 0
-    tool.execMs = Number(/耗时\s*(\d+)ms/.exec(text)?.[1] || 0)
-    tool.stdout = text
-    if (!code) tool.errorMessage = '历史工具返回值；请根据原始输出判断'
+    if (message.role === 'tool') {
+      if (message.withoutCall === true) continue
+      const tool = take(String(message.toolCallId || ''), '')
+      if (!tool) continue
+      const text = String(message.content || '')
+      const code = /退出码[：:]\s*(-?\d+)/.exec(text)
+      tool.done = true
+      tool.exitCode = code ? Number(code[1]) : null
+      if (text.startsWith('命令已取消') || text.startsWith('任务已停止')) tool.cancelled = true
+      tool.ok = tool.exitCode === 0 && !tool.cancelled
+      tool.execMs = Number(/耗时\s*(\d+)ms/.exec(text)?.[1] || 0)
+      tool.stdout = text
+      if (!code) tool.errorMessage = '历史工具返回值；请根据原始输出判断'
+      continue
+    }
+    if (!message.toolCallsJson) continue
+    const calls = readStoredJson(message.toolCallsJson)
+    if (!Array.isArray(calls)) continue
+    const declared: Tool[] = []
+    for (const call of calls) {
+      if (typeof call?.id !== 'string') continue
+      const raw = call.function?.arguments
+      const args = typeof raw === 'string' ? readStoredJson(raw) : raw ?? {}
+      if (!args || typeof args !== 'object' || Array.isArray(args)) continue
+      const tool = newTool(call.id, call.function?.name, args)
+      if (!tool) continue
+      declared.push(tool)
+      append(declarations, tool.callId, tool)
+      append(waiting, tool.callId, tool)
+    }
+    callsByMessage.set(message, declared)
   }
-  for (const event of events) {
+
+  waiting.clear()
+  // 旧记录按事件 ID 配对工具回执，保留报告和其他内容原有的展示次序。
+  let order: number[] | undefined
+  if (!events.every((e, i) => !i || e.id > events[i - 1].id)) {
+    const unique = new Map<number, number>()
+    events.forEach((e, i) => { if (!unique.has(e.id)) unique.set(e.id, i) })
+    order = [...unique.values()].sort((a, b) => events[a].id - events[b].id)
+  }
+  const eventCalls: (Tool | undefined)[] = []
+  const groups = new Map<string, Tool[]>()
+  const active = new Set<Tool>()
+  for (let pos = 0; pos < (order?.length ?? events.length); pos++) {
+    const i = order ? order[pos] : pos
+    const event = events[i]
     const p = event.data
     if (event.type === 'ToolCall') {
-      const id = String(p.callId || '')
-      if (!tools.has(id))
-        tools.set(id, {
-          kind: 'tool',
-          callId: id,
-          name: String(p.toolName || ''),
-          command: String(p.command || ''),
-          purpose: String(p.purpose || ''),
-          hostId: p.hostId == null ? null : Number(p.hostId),
-          done: false,
-          ok: false,
-          exitCode: null,
-          execMs: 0,
-          stdout: '',
-          stderr: '',
-          errorMessage: ''
-        })
-      const tool = tools.get(id)
-      // pending 的那条是「刚开跑、护栏未判」，readOnly 不可信；
-      // 只有执行完补发的第二条才带真实判定，用它覆盖。
-      if (tool)
-        Object.assign(tool, {
-          hostId: p.hostId == null ? tool.hostId : Number(p.hostId),
-          command: String(p.command || tool.command),
-          purpose: String(p.purpose || tool.purpose),
-          ...(p.pending === true ? {} : { readOnly: p.readOnly === true })
-        })
-    } else if (event.type === 'ToolResult') {
-      const tool = tools.get(String(p.callId || ''))
-      if (tool)
-        Object.assign(tool, {
-          done: true,
-          ok: p.ok === true,
-          cancelled:
-            String(p.errorMessage || '').startsWith('命令已取消') ||
-            String(p.errorMessage || '').startsWith('任务已停止'),
-          exitCode: p.exitCode == null ? null : Number(p.exitCode),
-          execMs: Number(p.durationMs || 0),
-          stdout: String(p.stdout || ''),
-          stderr: String(p.stderr || ''),
-          errorMessage: String(p.errorMessage || ''),
-          ...(Array.isArray(p.hostOutcomes) ? { hostOutcomes: hostOutcomes(p.hostOutcomes) } : {})
-        })
-    } else if (event.type === 'Cancelled') {
-      for (const [id, tool] of tools) {
-        const start = events.find((e) => e.type === 'ToolCall' && String(e.data.callId || '') === id)
-        if (start && start.id <= event.id && !tool.done)
-          Object.assign(tool, {
-            done: true,
-            cancelled: true,
-            errorMessage: '任务已停止，执行结果未确认'
-          })
+      const call = newTool(p.callId, p.toolName, p)
+      if (!call) continue
+      const { callId: id, name, command, hostId } = call
+      const candidates = waiting.get(id)
+      let tool = candidates?.at(-1)
+      const decision = p.pending === false || (p.pending == null && typeof p.readOnly === 'boolean')
+      if (decision && candidates && candidates.length > 1) {
+        // 取消后的判定可能晚于同号的其他调用，只合并唯一匹配的待判定项。
+        const matches = candidates.filter(t => t.readOnly == null && compatible(t, call))
+        if (matches.length > 1) continue
+        if (matches.length === 1) tool = matches[0]
       }
+      const lateDecision = decision && tool?.readOnly == null
+      if (!tool || (tool.done && !lateDecision) || !compatible(tool, call)) {
+        tool = call
+        eventCalls[i] = tool
+        append(waiting, id, tool)
+        if (declarations.has(id)) append(groups, id, tool)
+        active.add(tool)
+      } else {
+        tool.name ||= name
+        if (hostId != null) tool.hostId = hostId
+        if (command) tool.command = command
+        if (call.purpose) tool.purpose = call.purpose
+      }
+      // pending 事件尚无可靠的护栏判定。
+      if (p.pending !== true) tool.readOnly = p.readOnly === true
+    } else if (event.type === 'ToolResult') {
+      if (p.withoutCall === true) continue
+      const tool = take(String(p.callId || ''), String(p.toolName || ''))
+      if (!tool) continue
+      active.delete(tool)
+      tool.done = true
+      tool.errorMessage = String(p.errorMessage || '')
+      tool.cancelled = tool.errorMessage.startsWith('命令已取消') || tool.errorMessage.startsWith('任务已停止')
+      tool.exitCode = p.exitCode == null ? null : Number(p.exitCode)
+      tool.ok = p.ok === true && !tool.cancelled && (tool.exitCode == null || tool.exitCode === 0)
+      if (typeof p.auditUnconfirmed === 'boolean') tool.auditUnconfirmed = p.auditUnconfirmed
+      tool.execMs = Number(p.durationMs || 0)
+      tool.stdout = String(p.stdout || '')
+      tool.stderr = String(p.stderr || '')
+      if (Array.isArray(p.hostOutcomes)) tool.hostOutcomes = hostOutcomes(p.hostOutcomes)
+    } else if (event.type === 'Cancelled' || event.type === 'Failed') {
+      for (const tool of active) unconfirmed(tool, event.type === 'Cancelled')
+      active.clear()
     }
   }
-  const reports = events.filter((e) => e.type === 'Report').slice()
+
+  const matched = new Map<Tool, Tool>()
+  for (const [id, group] of groups) {
+    const declared = declarations.get(id)!
+    const partial = declared.length !== group.length
+    const declarationFor = partial && uniqueCall(declared)
+    const eventFor = partial && uniqueCall(group)
+    for (const [index, tool] of group.entries()) {
+      const item = declarationFor ? declarationFor(tool) : declared[index]
+      if (!item || (eventFor && eventFor(item) !== tool)) continue
+      if (!compatible(item, tool)) continue
+      if (!tool.done && item.done) {
+        tool.done = true
+        tool.ok = item.ok
+        if (item.cancelled) tool.cancelled = true
+        tool.exitCode = item.exitCode
+        tool.stdout = item.stdout
+        tool.execMs = item.execMs
+        tool.errorMessage = item.errorMessage
+      }
+      tool.name ||= item.name
+      tool.command ||= item.command
+      tool.purpose ||= item.purpose
+      tool.hostId ??= item.hostId
+      matched.set(item, tool)
+    }
+  }
+  const reports = events.filter((e) => e.type === 'Report')
   const reportFromEvent = (event: StoredEvent): DiagnosisReport => {
     const p = event.data
     return {
@@ -250,21 +362,29 @@ export function restoreSessionHistory(
   }
   const outcomes = new Map(remediations.map((r) => [r.reportId, r]))
   const out: MsgPayload[] = []
-  const shownTools = new Set<string>()
-  const showTool = (id: string) => {
-    const tool = tools.get(id)
-    if (tool && !shownTools.has(id)) {
-      out.push(tool)
-      shownTools.add(id)
+  const shown = new Set<Tool>()
+  const showTool = (tool: Tool) => {
+    if (matched.size) {
+      if (shown.has(tool)) return
+      shown.add(tool)
     }
+    out.push(tool)
   }
   const shownEvents = new Set<number>()
+  let nextEvent = 0
   const showEventsThrough = (lastId = Number.POSITIVE_INFINITY) => {
-    for (const event of events) {
-      if (event.id > lastId || shownEvents.has(event.id)) continue
-      shownEvents.add(event.id)
+    for (let i = nextEvent; i < events.length; i++) {
+      const event = events[i]
+      if (!order) {
+        if (event.id > lastId) break
+        nextEvent++
+      } else {
+        if (event.id > lastId || shownEvents.has(event.id)) continue
+        shownEvents.add(event.id)
+      }
+      const tool = eventCalls[i]
+      if (tool) showTool(tool)
       const p = event.data
-      if (event.type === 'ToolCall') showTool(String(p.callId || ''))
       if (event.type === 'ExpertOpinion')
         out.push({
           kind: 'expert',
@@ -318,7 +438,7 @@ export function restoreSessionHistory(
     }
   }
   for (const message of messages) {
-    for (const id of callsByMessage.get(message) || []) showTool(id)
+    for (const tool of callsByMessage.get(message) || []) showTool(matched.get(tool) || tool)
     const role = String(message.role || '')
     const text = String(message.content || '').trim()
     if (role === 'user' && text) out.push({ kind: 'me', text })
@@ -332,21 +452,15 @@ export function restoreSessionHistory(
     }
     const { clean, report } = parseReport(text)
     if (clean) out.push({ kind: 'ai', text: clean })
-    if (!report) {
-      const index = reports.findIndex((event) => containsReportChoices(text, reportFromEvent(event)))
-      if (index >= 0) {
-        const event = reports.splice(index, 1)[0]!
-        showEventsThrough(event.id)
-        showReport(reportFromEvent(event), event)
-      }
-      continue
-    }
-    const index = reports.findIndex(
-      (e) => e.data.rootCause === report.rootCause && e.data.fixCommand === report.fixCommand
+    if (!report && !text.includes('```')) continue
+    const index = reports.findIndex(e => report
+      ? e.data.rootCause === report.rootCause && e.data.fixCommand === report.fixCommand
+      : containsReportChoices(text, reportFromEvent(e))
     )
     const event = index >= 0 ? reports.splice(index, 1)[0] : undefined
     if (event) showEventsThrough(event.id)
-    showReport(report, event)
+    if (report) showReport(report, event)
+    else if (event) showReport(reportFromEvent(event), event)
   }
   // 结论已落库但 transcript 未完成写入时，也能恢复结论与修复任务。
   for (const event of reports) {
@@ -355,7 +469,6 @@ export function restoreSessionHistory(
   }
   showEventsThrough()
 
-  for (const id of tools.keys()) showTool(id)
   normalizeReportChoices(out)
   return out
 }

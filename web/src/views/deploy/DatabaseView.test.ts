@@ -204,9 +204,14 @@ const stubs = {
     template:
       '<select :value="modelValue" @change="const raw=$event.target.value; const val = raw !== \'\' && !isNaN(Number(raw)) ? Number(raw) : raw; $emit(\'update:modelValue\', val); $emit(\'change\', val)"><slot /></select>',
   },
-  ElOptionGroup: {
-    props: ['label'],
-    template: '<optgroup :label="label"><slot /></optgroup>',
+  ElSelectV2: {
+    props: ['modelValue', 'options', 'props'],
+    emits: ['update:modelValue'],
+    template: `<select :value="modelValue" @change="$emit('update:modelValue', $event.target.value)">
+      <optgroup v-for="group in options" :key="group.name" :label="group[props.label]">
+        <option v-for="opt in group.options" :key="opt.key" :value="opt[props.value]">{{ opt[props.label] }}</option>
+      </optgroup>
+    </select>`,
   },
   ElOption: {
     props: ['label', 'value'],
@@ -926,6 +931,25 @@ describe('数据库目标隔离', () => {
     if (next.exists()) expect(next.vm).not.toBe(old)
     page.unmount()
   })
+})
+
+it('全部主机只统计可见实例，同名数据库保留各自的主机信息', async () => {
+  api.listHosts.mockResolvedValue({code:0,data:[HOST,{...HOST,id:8,name:'备用主机'}]})
+  api.listDbInstances.mockResolvedValue({code:0,data:[
+    INSTANCE,{...INSTANCE,id:88,hostId:8,hostName:''},{...INSTANCE,id:99,hostId:9},
+  ]})
+  const page = mountPage()
+  try {
+    await flushPromises()
+    await page.get('select[aria-label="按主机筛选"]').setValue('')
+    await flushPromises()
+    const state = (page.vm as any).$.setupState
+    expect(state.dbOptions.map((o:{hostName:string})=>o.hostName)).toEqual([HOST.name,'备用主机'])
+    const options = page.findAll('select[aria-label="选择实例"] optgroup[label="远程"] option')
+    expect(options.map(o => o.attributes('value'))).toEqual(['inst:11', 'inst:88'])
+    expect(options.map(o => o.text())).toEqual([INSTANCE.name, INSTANCE.name])
+    expect(state.engineTabs.find((t:{key:string})=>t.key==='mysql').count).toBe(2)
+  } finally { page.unmount() }
 })
 
 it('已登记实例换到另一主机的同名实例后不执行原 SQL', async () => {

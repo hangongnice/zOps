@@ -32,17 +32,42 @@ export function splitEvidenceLines(evidence: string, tools: ToolRef[]): Evidence
     .map((s) => s.replace(/^\s*[-*·•]\s*/, '').trim())
     .filter(Boolean)
 
-  // 按原始长度稳定排序，保留等长命令的调用顺序。相同命令只查一次。
-  const lookup = new Map<string, string | null>()
+  if (!lines.length) return []
+  // 稳定排序后再 trim，重复命令保留最优先的位置，但不能唯一定位。
+  const commands = new Map<string, { rank: number; callId: string | null }>()
+  const lengths = new Set<number>()
   for (const tool of tools.filter(t => t.command).sort((a, b) => b.command.length - a.command.length)) {
     const command = tool.command.trim()
-    if (command) lookup.set(command, lookup.has(command) ? null : tool.callId)
-  }
-  return lines.map(text => {
-    for (const [command, callId] of lookup) {
-      if (text.includes(command)) return callId === null ? { text, callId, ambiguous: true } : { text, callId }
+    if (!command) continue
+    const existing = commands.get(command)
+    if (existing) existing.callId = null
+    else {
+      commands.set(command, { rank: commands.size, callId: tool.callId })
+      lengths.add(command.length)
     }
-    return { text, callId: null }
+  }
+  const first = commands.keys().next().value
+  return lines.map(text => {
+    let best: ReturnType<typeof commands.get>
+    // 长行上的逐窗切片会反复计算长字符串哈希，改用原生搜索并在首项命中时结束。
+    if (text.length > 128 || 2 * text.length * lengths.size >= commands.size) {
+      for (const [command, entry] of commands) {
+        if (!text.includes(command)) continue
+        best = entry
+        break
+      }
+    } else if (first && text.includes(first)) {
+      best = commands.get(first)
+    } else {
+      for (const length of lengths) {
+        for (let i = 0; i + length <= text.length; i++) {
+          const entry = commands.get(text.slice(i, i + length))
+          if (entry && (!best || entry.rank < best.rank)) best = entry
+        }
+      }
+    }
+    if (!best) return { text, callId: null }
+    return best.callId === null ? { text, callId: null, ambiguous: true } : { text, callId: best.callId }
   })
 }
 
@@ -50,17 +75,14 @@ export function computeCoverage(
   tools: Array<{ ok?: boolean; done?: boolean; unconfirmed?: boolean; hostId?: number | null }>,
   fallbackHosts = 1,
 ): Coverage {
-  const finished = tools.filter((t) => t.done !== false && !t.unconfirmed)
   const hostIds = new Set<number>()
-  for (const t of finished) {
-    if (t.hostId != null) {
-      hostIds.add(t.hostId)
-    }
+  let commands = 0
+  let failures = 0
+  for (const tool of tools) {
+    if (tool.done === false || tool.unconfirmed) continue
+    commands++
+    if (tool.ok === false) failures++
+    if (tool.hostId != null) hostIds.add(tool.hostId)
   }
-
-  return {
-    commands: finished.length,
-    hosts: hostIds.size > 0 ? hostIds.size : (finished.length > 0 ? fallbackHosts : 0),
-    failures: finished.filter((t) => t.ok === false).length,
-  }
+  return { commands, hosts: hostIds.size || (commands ? fallbackHosts : 0), failures }
 }

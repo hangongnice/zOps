@@ -126,3 +126,49 @@ describe('computeCoverage', () => {
     expect(computeCoverage([])).toEqual({ commands: 0, hosts: 0, failures: 0 })
   })
 })
+
+it('大量命令的子串查找也按原始长度及输入顺序选取，重复命令标为歧义', () => {
+  const rows = Array.from({ length: 600 }, (_, i) => ({ callId: 'm' + i, command: 'check-' + i }))
+  rows.push({ callId: 'a', command: '  check-1  ' }, { callId: 'b', command: 'check-12' })
+  const lines = splitEvidenceLines('check-123 ok\ncheck-345 check-234\nno match', rows)
+  expect(lines).toEqual([
+    { text: 'check-123 ok', callId: null, ambiguous: true },
+    { text: 'check-345 check-234', callId: 'm234' },
+    { text: 'no match', callId: null },
+  ])
+})
+
+describe('长命令和短行索引的选择语义一致', () => {
+  it('500 个 UTF-16 单元的等长命令按输入顺序取首个匹配，长行也支持末项及未命中', () => {
+    const calls = Array.from({ length: 1001 }, (_, i) => ({
+      command: ('状态🟢' + i).padEnd(500, 'x'), callId: 'id' + i,
+    }))
+    const first = calls[0].command
+    const last = calls[1000].command
+    const lines = [last + first, last + 'x'.repeat(500), 'z'.repeat(1000), first + 's'.repeat(3000)]
+    expect(splitEvidenceLines(lines.join('\n'), calls).map(line => line.callId))
+      .toEqual(['id0', 'id1000', null, 'id0'])
+  })
+
+  it.each([40, 128, 129, 1000])('行长 %i 时保留 emoji、原始长度优先和去空白歧义', length => {
+    const calls = Array.from({ length: 1001 }, (_, i) => ({ command: 'cmd-' + i, callId: 'm' + i }))
+    calls.push({ command: '📑abc', callId: 'first' }, { command: '📑abc', callId: 'again' },
+      { command: 'bc     ', callId: 'padded' }, { command: '🔵XYZ', callId: 'blue' },
+      { command: '🟢XYZ', callId: 'green' }, { command: '📌', callId: 'a' }, { command: ' 📌 ', callId: 'b' })
+    const lines = ['📑abc', '🟢XYZ 🔵XYZ', '📌', '📔XYZ'].map(text => text.padEnd(length, '.'))
+    expect(splitEvidenceLines(lines.join('\r\n'), calls)).toEqual([
+      { text: lines[0], callId: 'padded' },
+      { text: lines[1], callId: 'blue' },
+      { text: lines[2], callId: null, ambiguous: true },
+      { text: lines[3], callId: null },
+    ])
+  })
+})
+
+it('短行行尾命中首选命令时仍优先于行首的同长命令', () => {
+  const calls = Array.from({ length: 1001 }, (_, i) => ({
+    command: ('状态🟢' + i).padEnd(64, 'x'), callId: 'id' + i,
+  }))
+  const text = calls[128].command + calls[0].command
+  expect(splitEvidenceLines(text, calls)).toEqual([{ text, callId: 'id0' }])
+})

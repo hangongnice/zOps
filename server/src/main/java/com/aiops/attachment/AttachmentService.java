@@ -94,6 +94,8 @@ public class AttachmentService {
                 try {
                     Path stored = originalPath(a);
                     ParsedDocument parsed = parser.parse(stored, a.getFileName());
+                    // 停机或中断不算文档失败，保留 PARSING 供下一轮恢复。
+                    if (parser.isStopping()) return;
                     Path dir = stored.getParent().getParent();
                     if (AgentAttachment.PARSE_OK.equals(parsed.status())) {
                         Path extracted = dir.resolve("extracted.txt"), pages = dir.resolve("pages.json");
@@ -213,34 +215,49 @@ public class AttachmentService {
         return a;
     }
 
-    public ReadResult read(long ownerId, long attachmentId, int offset, int limit) {
+    private AgentAttachment readable(long ownerId, long attachmentId) {
         AgentAttachment a = owned(ownerId, attachmentId);
         if (!AgentAttachment.PARSE_OK.equals(a.getParseStatus()) || a.getExtractedPath() == null) {
             throw new BizException(400, parseHint(a.getParseStatus()));
         }
+        return a;
+    }
+
+    public ReadResult read(long ownerId, long attachmentId, int offset, int limit) {
+        AgentAttachment a = readable(ownerId, attachmentId);
         int total = Math.toIntExact(a.getCharCount());
         int start = Math.max(0, Math.min(offset, total));
-        int size = Math.max(1, Math.min(limit <= 0 ? 4000 : limit, MAX_READ_CHARS));
         try (var reader = Files.newBufferedReader(Paths.get(a.getExtractedPath()), StandardCharsets.UTF_8)) {
-            long skipped = 0;
-            while (skipped < start) {
-                long step = reader.skip(start - skipped);
-                if (step == 0) break;
-                skipped += step;
+            // 直接定位到低代理项时，连同前一单元返回，并报告实际起点。
+            char previous = 0;
+            if (start > 0 && start < total) {
+                if (reader.skip(start - 1) != start - 1) throw new java.io.EOFException();
+                previous = (char) reader.read();
             }
-            char[] buffer = new char[size];
+            boolean rewind = Character.isHighSurrogate(previous);
+            if (rewind) start--;
+            int size = Math.min(total - start, Math.min(limit <= 0 ? 4000 : limit, MAX_READ_CHARS));
+            char[] buffer = new char[Math.max(2, size)];
             int count = 0, n;
+            if (rewind) buffer[count++] = previous;
             while (count < size && (n = reader.read(buffer, count, size - count)) != -1) count += n;
-            int end = start + count;
-            return new ReadResult(a.getFileName(), new String(buffer, 0, count), start, end, total, end < total, a.getPageCount());
+            if (count != size) throw new java.io.EOFException();
+            if (size > 0 && Character.isHighSurrogate(buffer[size - 1])) {
+                if (size > 1) size--;
+                else {
+                    // limit=1 时仅为完整返回首个字符允许占两个 UTF-16 单元。
+                    buffer[1] = (char) reader.read();
+                    if (start + 1 >= total || !Character.isLowSurrogate(buffer[1])) throw new java.io.EOFException();
+                    size = 2;
+                }
+            }
+            int end = start + size;
+            return new ReadResult(a.getFileName(), new String(buffer, 0, size), start, end, total, end < total, a.getPageCount());
         } catch (IOException e) { throw new BizException(500, "读取解析结果失败"); }
     }
 
     public List<Hit> search(long ownerId, long attachmentId, String keyword, int maxHits) {
-        AgentAttachment a = owned(ownerId, attachmentId);
-        if (!AgentAttachment.PARSE_OK.equals(a.getParseStatus()) || a.getExtractedPath() == null) {
-            throw new BizException(400, parseHint(a.getParseStatus()));
-        }
+        AgentAttachment a = readable(ownerId, attachmentId);
         String needle = keyword == null ? "" : keyword.trim();
         if (needle.isEmpty()) {
             throw new BizException(400, "请输入要检索的关键词");
@@ -252,18 +269,21 @@ public class AttachmentService {
             StringBuilder window = new StringBuilder();
             char[] buffer = new char[8192];
             int base = 0, from = 0;
-            boolean eof = false;
-            while (!eof && hits.size() < limit) {
+            while (true) {
                 int n = reader.read(buffer);
-                eof = n == -1;
-                if (!eof) window.append(buffer, 0, n);
-                int boundary = eof ? window.length() : Math.max(0, window.length() - needle.length() - 120);
+                if (n != -1) window.append(buffer, 0, n);
+                int boundary = n == -1 ? window.length() : window.length() - needle.length() - 120;
                 int at;
-                while (hits.size() < limit && (at = window.indexOf(needle, from)) >= 0 && at < boundary) {
-                    hits.add(new Hit(base + at, window.substring(Math.max(0, at - 120),
-                        Math.min(window.length(), at + needle.length() + 120)).replace('\n', ' ')));
+                while ((at = window.indexOf(needle, from)) >= 0 && at < boundary) {
+                    int left = Math.max(0, at - 120);
+                    int right = Math.min(window.length(), at + needle.length() + 120);
+                    if (Character.isLowSurrogate(window.charAt(left))) left++;
+                    if (Character.isHighSurrogate(window.charAt(right - 1))) right--;
+                    hits.add(new Hit(base + at, window.substring(left, right).replace('\n', ' ')));
+                    if (hits.size() == limit) return hits;
                     from = at + needle.length();
                 }
+                if (n == -1) return hits;
                 from = Math.max(from, boundary);
                 int discard = Math.max(0, from - 120);
                 window.delete(0, discard);
@@ -271,7 +291,6 @@ public class AttachmentService {
                 from -= discard;
             }
         } catch (IOException e) { throw new BizException(500, "读取解析结果失败"); }
-        return hits;
     }
 
     public static String parseHint(String status) {

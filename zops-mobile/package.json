@@ -1,8 +1,8 @@
 {
   "name": "zops-mobile",
   "private": true,
-  "version": "3.1.14",
-  "releaseNotes": "工具页同步网页版账号头像，支持刷新和返回前台时更新。未设置或读取失败时显示默认头像。巡检策略加载失败后可原地重试。",
+  "version": "3.1.15",
+  "releaseNotes": "加快长会话加载，修复重复调用编号和迟到回执导致的状态显示错误。审计记录未确认时会单独提醒，保留真实执行结果。",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
